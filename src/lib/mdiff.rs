@@ -9,6 +9,7 @@
 //! （BITS_PER_WORD - BITS_PER_TYPE）。与 C 的 bitfield 语义一致。
 
 /// item 类型，对应 C 的 enum type。
+pub mod input;
 pub mod output;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

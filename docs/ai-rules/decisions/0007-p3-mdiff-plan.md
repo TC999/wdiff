@@ -82,7 +82,10 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
 - 注意 -G 的 minimum_size 默认值不同：行模式 5、词模式 10（mdiff.c 4332），由调用方传入。
 - 对拍：600 个随机样例（行/词模式、两/三文件、-V/-T 随机）与 oracle 逐字节一致（该模式不触发 Filler 未初始化字节）。
 - output 模块测试 24 个；单元测试总数 119。
-- 下一步把 mdiff 接到真实 CLI（选项解析、输入读取、错误处理、pager、退出码）。
+- 输入层已实现（src/lib/mdiff/input.rs）：read_input（文件/stdin、目录检查、重复 stdin 拒绝、与 C 的 error 情况对应）、nick_names（两文件 -/+，多文件字母序列）、study_all_inputs（全局 item 序列、sentinel 与区间、InputBuffer）。对应 mdiff.c 803–912 与 1187–1255。
+- 与 C 的差异：Rust 总是把文件读入内存（C 仅对 stdin 或内存允许时这样做），输出不可观察。
+- input 模块测试 6 个；单元测试总数 125。
+- 下一步实现 mdiff CLI（选项解析、usage、输出接线与退出码）。
 
 ## 规范修正
 
