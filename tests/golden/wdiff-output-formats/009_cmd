@@ -1,0 +1,1 @@
+wdiff -w\( -x\) -y\<\< -z\>\> wdiff-a.txt wdiff-b.txt

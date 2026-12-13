@@ -1,0 +1,1 @@
+tr -d '\r' < screenlog.0 | sed 's/^ager/Pager/'

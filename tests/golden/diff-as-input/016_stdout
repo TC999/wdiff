@@ -1,0 +1,10 @@
+(-- foo.txt){++ bar.txt}
+@@ -2,3 +2,3 @@
+two
+three {but not} in a row
+four
+@@ -7,3 +7,3 @@
+seven
+(eight)
+{ate}
+nine

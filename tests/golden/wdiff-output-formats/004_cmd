@@ -1,0 +1,1 @@
+wdiff -12 wdiff-a.txt wdiff-b.txt

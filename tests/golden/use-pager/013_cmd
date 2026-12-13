@@ -1,0 +1,4 @@
+screen -D -m -L \
+env PAGER="$PWD/dummypager" PATH="$PATH" TERM=dumb LC_ALL=C LANGUAGE=C \
+wdiff -wW -xX -yY -zZ -a foo.txt bar.txt
+:

@@ -1,0 +1,1 @@
+env PATH="$PWD" "$wdiff_bin" foo.txt bar.txt

@@ -1,0 +1,3 @@
+#! /bin/sh
+echo "This diff is broken" >&2
+exit 27

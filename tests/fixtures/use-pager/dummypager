@@ -1,0 +1,4 @@
+#! /bin/sh
+echo "Pager starting."
+while read line; do echo "Pager line $line printed."; done
+echo "Pager now done."
