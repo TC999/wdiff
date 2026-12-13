@@ -1,0 +1,134 @@
+//! mdiff CLI 的端到端测试。
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_mdiff")
+}
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("wdiff-mdiff-cli-{}-{}", std::process::id(), tag));
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn write_file(directory: &Path, name: &str, content: &[u8]) -> PathBuf {
+    let path = directory.join(name);
+    fs::write(&path, content).unwrap();
+    path
+}
+
+fn run(args: &[&str]) -> Output {
+    Command::new(bin()).args(args).output().unwrap()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[test]
+fn version_is_printed() {
+    let output = run(&["--version"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "mdiff (GNU wdiff) 1.2.3\n\
+\n\
+Copyright (C) 1992-2026 Free Software Foundation, Inc.\n\
+This is free software; see the source for copying conditions.  There is NO\n\
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\
+\n\
+Written by Franc,ois Pinard <pinard@iro.umontreal.ca>.\n"
+    );
+}
+
+#[test]
+fn help_lists_usage() {
+    let output = run(&["--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = text(&output.stdout);
+    assert!(stdout.contains("Usage: "));
+    assert!(stdout.contains("Operation modes:"));
+    assert!(stdout.contains("Word mode options:"));
+    assert!(stdout.contains("Report bugs to <wdiff-bugs@gnu.org>."));
+}
+
+#[test]
+fn invalid_option_reports_usage() {
+    let output = run(&["--nope"]);
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("unrecognized option '--nope'"));
+    assert!(stderr.contains("Try "));
+}
+
+#[test]
+fn word_mode_prints_merged_words() {
+    let directory = temp_dir("words");
+    let left = write_file(&directory, "left.txt", b"hello world\nsecond line\n");
+    let right = write_file(&directory, "right.txt", b"hello there\nsecond line\n");
+    let output = run(&["-W", left.to_str().unwrap(), right.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        output.stdout,
+        b"hello [-world-]{+there+}\n second line\n\n".to_vec()
+    );
+    fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn relist_files_annotates_members() {
+    let directory = temp_dir("annotated");
+    let content = b"one\ntwo\nthree\nfour\nfive\nsix\n";
+    let first = write_file(&directory, "first.txt", content);
+    let second = write_file(&directory, "second.txt", content);
+    let output = run(&["-G", first.to_str().unwrap(), second.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = text(&output.stdout);
+    assert!(stdout.contains("@@@ "));
+    assert!(stdout.contains(".-\n"));
+    assert!(stdout.contains(".-> [1/2] -1 ("));
+    assert!(stdout.contains("\x60-> [2/2] +1 ("));
+    assert!(stdout.contains("\x60-\n"));
+    fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn missing_file_is_fatal() {
+    let directory = temp_dir("missing");
+    let missing = directory.join("missing.txt");
+    let output = run(&[missing.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("missing.txt"));
+    assert!(stderr.contains("No such file or directory"));
+    fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn directory_input_is_fatal() {
+    let directory = temp_dir("directory");
+    let output = run(&[directory.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("directories not supported"));
+    fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn second_stdin_is_rejected() {
+    let output = Command::new(bin()).args(["-", "-"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("only one file may be standard input"));
+}
+
+#[test]
+fn word_mode_requires_two_files() {
+    let directory = temp_dir("one-file");
+    let single = write_file(&directory, "single.txt", b"hello\n");
+    let output = run(&["-W", single.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("word merging for two files only (so far)"));
+    fs::remove_dir_all(&directory).ok();
+}

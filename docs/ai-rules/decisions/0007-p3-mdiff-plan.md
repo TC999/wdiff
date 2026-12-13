@@ -85,7 +85,12 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
 - 输入层已实现（src/lib/mdiff/input.rs）：read_input（文件/stdin、目录检查、重复 stdin 拒绝、与 C 的 error 情况对应）、nick_names（两文件 -/+，多文件字母序列）、study_all_inputs（全局 item 序列、sentinel 与区间、InputBuffer）。对应 mdiff.c 803–912 与 1187–1255。
 - 与 C 的差异：Rust 总是把文件读入内存（C 仅对 stdin 或内存允许时这样做），输出不可观察。
 - input 模块测试 6 个；单元测试总数 125。
-- 下一步实现 mdiff CLI（选项解析、usage、输出接线与退出码）。
+- CLI 已接入（src/bin/mdiff.rs）：完整 OPTION_STRING 与长选项表、usage/--version、UNIMPLEMENTED 提示、-1/-2/-3/-Q/-R/-Y/-Z、-J/-t/--tolerance 数值、-k/-o/-z/-K 终端选项、find_termcap 与 minimum_size 默认、词模式两文件检查、输入读取与错误、study/聚类/合并/输出接线、-v 的 Reading/Read summary/Work summary。
+- 端到端对拍：420 个随机命令行样例（随机模式与选项组合、两/三文件、-v/-T/-V/-J/-i/-w/-b/-j）与 oracle 比较 stdout/stderr/退出码，除 Filler 未初始化字节外一致；错误路径（缺失文件、目录、重复 stdin、-W 单文件、无效选项、缺参数）一致。
+- 照搬的上游缺陷：long --show-links 映射到短选项 'R'（实际设置 insert_stop，不启用链接）；long --word-mode 要求参数。
+- 尚未实现：-0 的调试明细（仅按 C 选择输出流）、-l/-A 的 pager、-I/-O 的正则、-S 等 UNIMPLEMENTED 选项的完整语义。
+- 集成测试 tests/mdiff.rs 9 个。
+- 下一步：实现 pager 与 -0 调试输出，或开始 P3.5 验收（wdiff2 切换到真实 mdiff）。
 
 ## 规范修正
 
