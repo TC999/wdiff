@@ -61,7 +61,15 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
 - prepare_mergings 返回 Mergings { mergings, indirects, overlaps }：去重叠后的间接成员顺序、merging 序列（group/cross/input/member）与重叠计数；对应 C 的 merging_array 与压缩后的 indirect_array。输入文件以 InputRange（first_item/item_limit）表示，对应 C 的 struct input 中与合并相关的字段。
 - 对拍：以 out-of-tree 构建的 C 版 mdiff 的 -0 merging 明细（"<组号>" 与 "[成员]X/-/+" 行）为基线；另用临时工具（打印 Rust 侧 merging 序列的临时二进制与随机样例驱动脚本，均不提交）对 800 个随机行/词模式样例逐项比较 member_number、cross_flag、input_number、group_flag，全部一致。随机样例中出现 155 个 cross 与 182 个重叠，覆盖这两条路径。
 - 单元测试新增 4 个（3 个 oracle 转录样例——普通组、交叉成员、重叠裁剪——加 active_elsewhere），当前单元测试 94 个。
-- 尚未实现的部分不在本轮提交任何半成品；下一步进入 relist_* 输出层。
+
+### P3.3 进展（输出基础设施）
+
+- 新增 `src/lib/mdiff/output.rs`：Emphasis、MarginMode、InputEmphasis、OutputOptions、OutputState、output_characters（overstrike、TAB 展开、强调栈与列计数）、initialize_strings、start_of_emphasis/end_of_emphasis、make_margin，以及 InputBuffer（memory_copy 读取路径）与 skip/copy_* 系列。对应 mdiff.c 2321–2660、2661–2716、2812–3062。
+- 终端强调按 ADR-0003 使用固定 ANSI 序列；find_termcap 为假时使用 `[-`/`-]` 与 `{+`/`+}`，overstrike 为真时不设置用户字符串。termcap 模式下输出 ANSI，与 C 版（依赖终端数据库）不逐字节对拍，由单元测试显式断言。
+- 修正 mdiff 的 ASCII 空白判断：`is_space` 改用 C `isspace` 的六个字符（含竖制表符 0x0b），此前使用 `u8::is_ascii_whitespace` 缺少 0x0b。已用 oracle 的 `-0 -W` 验证含竖制表符的行拆成 2 个 item。
+- 尚未实现：launch_output_program/complete_output_program（pager，依赖 pipe 模块）、input_character_helper 中的 ignore_regexps（-O/-I，待 P3.4 引入 regex）、以及 relist_* 本身。
+- 测试：output 模块 14 个单元测试，单元测试总数 109。
+- 尚未实现的部分不在本轮提交任何半成品；下一步实现 relist_merged_words。
 
 ## 规范修正
 

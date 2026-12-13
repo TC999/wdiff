@@ -9,6 +9,8 @@
 //! （BITS_PER_WORD - BITS_PER_TYPE）。与 C 的 bitfield 语义一致。
 
 /// item 类型，对应 C 的 enum type。
+pub mod output;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemType {
     /// 有意义的可计数项。
@@ -63,8 +65,12 @@ pub fn adjust_checksum(checksum: u32, byte: u8) -> u32 {
         .wrapping_add(u32::from(byte))
 }
 
+/// ASCII `isspace`（C locale）：空格与 \t、\n、\v、\f、\r。
+///
+/// 不能直接用 `u8::is_ascii_whitespace`：它不含 \v（0x0b），会让词拆分
+/// 与 C 版在含竖制表符的行上产生不同结果。
 fn is_space(byte: u8) -> bool {
-    byte.is_ascii_whitespace()
+    matches!(byte, 0x20 | 0x09 | 0x0a | 0x0b | 0x0c | 0x0d)
 }
 
 /// 读取一个文件的全部 item；调用方负责添加 sentinel。
@@ -863,6 +869,19 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].ty, ItemType::Normal);
         assert_eq!(items[0].checksum, 0x11b4_0694);
+    }
+
+    #[test]
+    fn word_mode_splits_on_vertical_tab() {
+        // C 的 isspace 在 C locale 中把 \v 也视为空白。
+        let options = StudyOptions {
+            word_mode: true,
+            ..StudyOptions::default()
+        };
+        let items = study_bytes(b"a\x0bb\n", &options);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].checksum, 0x61);
+        assert_eq!(items[1].checksum, 0x62);
     }
 
     #[test]
