@@ -33,7 +33,7 @@ P2 的目标是移植 wdiff 前端管线（词拆分、diff 子进程、指令�
 
 ### 3. 已知偏差与限制
 
-1. **信号处理（无 libc）**：Rust std 无法注册信号处理器。SIGPIPE 通过写错误 BrokenPipe 置 interrupted 并退出 2；SIGINT/SIGTERM 使用进程默认行为（退出码 130/143），C 版为清理后 exit 2。Unix 下临时文件已 unlink，不会泄漏。该偏差需用户书面批准；P4 前若未批准，按 04 §4 视为未批准偏差处理。
+1. **信号处理（无 libc，已获批准）**：Rust std 无法注册信号处理器。SIGPIPE 通过写错误 BrokenPipe 置 interrupted 并退出 2；SIGINT/SIGTERM 使用进程默认行为（退出码 130/143），C 版为清理后 exit 2。Unix 下临时文件已 unlink，不会泄漏。用户已于 2026-12-13 书面批准该偏差（会话消息："信号偏差就这样"），按 04 §4 记录在案。
 2. **stdin 临时文件**：Rust 无法把 stdin 转为可 seek 的文件，因此总是复制到匿名临时文件；C 仅对不可 seek 输入复制。输出不可观察，仅临时文件数量不同。
 3. **pager 正向路径**：依赖 screen/tty，未自动化；已覆盖 -a 在非终端下不启动 pager 的否定路径。上游对应用例本身带 AT_SKIP_IF。
 4. **-t**：按 ADR-0003 固定 ANSI，不查询 termcap；本地 oracle 构建无 termcap，因此 -t 与 oracle 不逐字节对比，而由 tests/wdiff.rs 显式断言 ANSI 序列与 TERM 缺失错误。
