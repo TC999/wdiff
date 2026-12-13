@@ -242,6 +242,166 @@ pub fn compare_checksum_runs(items: &[Item], first: usize, second: usize) -> std
     first.cmp(&second)
 }
 
+/// 一个簇：成员区间与公共 item 数；对应 C 的 struct cluster。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cluster {
+    pub first_member: usize,
+    pub item_count: i32,
+}
+
+/// 一个簇成员：所属簇与起始 item；对应 C 的 struct member。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Member {
+    pub cluster: usize,
+    pub first_item: usize,
+}
+
+/// 聚类结果（cluster_array + member_array）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Clustering {
+    pub clusters: Vec<Cluster>,
+    pub members: Vec<Member>,
+}
+
+fn backward_item(items: &[Item], mut index: usize) -> usize {
+    while index > 0 {
+        index -= 1;
+        if items[index].ty != ItemType::White {
+            break;
+        }
+    }
+    index
+}
+
+/// 聚类：对应 C 的 prepare_clusters。
+///
+/// minimum_size 为 -J 的值；tolerance 为 --tolerance。
+pub fn prepare_clusters(items: &[Item], minimum_size: i32, tolerance: i32) -> Clustering {
+    let mut indirect: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| matches!(item.ty, ItemType::Normal | ItemType::Delims))
+        .map(|(index, _)| index)
+        .collect();
+    indirect.sort_by(|first, second| compare_checksum_runs(items, *first, *second));
+
+    let mut result = Clustering::default();
+    let mut at = 0usize;
+    while at + 1 < indirect.len() {
+        let mut sizes: Vec<i32> = Vec::new();
+        let mut offset = 0usize;
+        while at + offset + 1 < indirect.len() {
+            let size = identical_size(
+                items,
+                indirect[at + offset],
+                indirect[at + offset + 1],
+                tolerance,
+            );
+            if size < minimum_size {
+                break;
+            }
+            sizes.push(size);
+            offset += 1;
+        }
+        if sizes.is_empty() {
+            at += 1;
+            continue;
+        }
+
+        let mut previous_size = 0i32;
+        loop {
+            let mut cluster_size = 0i32;
+            for size in &sizes {
+                if (previous_size == 0 || *size < previous_size) && *size > cluster_size {
+                    cluster_size = *size;
+                }
+            }
+            if cluster_size == 0 {
+                break;
+            }
+            previous_size = cluster_size;
+
+            let mut start = 0usize;
+            loop {
+                while start < sizes.len() && sizes[start] < cluster_size {
+                    start += 1;
+                }
+                if start == sizes.len() {
+                    break;
+                }
+                let mut end = start;
+                while end < sizes.len() && sizes[end] >= cluster_size {
+                    end += 1;
+                }
+
+                let member_set: Vec<usize> = indirect[at + start..=at + end].to_vec();
+                let mut sorters = member_set.len();
+                if sorters >= 1 {
+                    let mut subset = false;
+                    let previous = backward_item(items, member_set[0]);
+                    if items[previous].ty != ItemType::Sentinel {
+                        let checksum = items[previous].checksum;
+                        let mut all_same = true;
+                        for member in &member_set[1..] {
+                            let prev = backward_item(items, *member);
+                            if items[prev].ty == ItemType::Sentinel
+                                || items[prev].checksum != checksum
+                            {
+                                all_same = false;
+                                break;
+                            }
+                        }
+                        subset = all_same;
+                    }
+                    if !subset {
+                        let mut sorted = member_set.clone();
+                        sorted.sort_unstable();
+                        let mut kept: Vec<usize> = Vec::new();
+                        for current in sorted {
+                            if kept.is_empty() {
+                                kept.push(current);
+                                continue;
+                            }
+                            let previous_member = *kept.last().unwrap();
+                            let distance =
+                                item_distance(items, previous_member, current, cluster_size);
+                            if distance < 0 {
+                                kept.push(current);
+                            } else {
+                                for index in 0..sizes.len() {
+                                    if indirect[at + index] == previous_member
+                                        || indirect[at + index] == current
+                                    {
+                                        sizes[index] = distance;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        sorters = kept.len();
+                        if sorters >= 2 {
+                            result.clusters.push(Cluster {
+                                first_member: result.members.len(),
+                                item_count: cluster_size,
+                            });
+                            let cluster_number = result.clusters.len() - 1;
+                            for member in kept {
+                                result.members.push(Member {
+                                    cluster: cluster_number,
+                                    first_item: member,
+                                });
+                            }
+                        }
+                    }
+                }
+                start = end;
+            }
+        }
+        at += sizes.len() + 1;
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,6 +412,69 @@ mod tests {
             value = adjust_checksum(value, *byte);
         }
         value & 0x3fff_ffff
+    }
+
+    #[test]
+    fn prepare_clusters_matches_oracle_shared_line() {
+        let items = vec![
+            Item::sentinel(),
+            item(ItemType::Normal, 0x111),
+            item(ItemType::Normal, 0x222),
+            Item::sentinel(),
+            Item::sentinel(),
+            item(ItemType::Normal, 0x111),
+            item(ItemType::Normal, 0x333),
+            Item::sentinel(),
+        ];
+        let clustering = prepare_clusters(&items, 1, 0);
+        assert_eq!(
+            clustering.clusters,
+            vec![Cluster {
+                first_member: 0,
+                item_count: 1
+            }]
+        );
+        assert_eq!(
+            clustering.members,
+            vec![
+                Member {
+                    cluster: 0,
+                    first_item: 1
+                },
+                Member {
+                    cluster: 0,
+                    first_item: 5
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn prepare_clusters_groups_identical_runs() {
+        let items = vec![
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            item(ItemType::Normal, 2),
+            Item::sentinel(),
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            item(ItemType::Normal, 2),
+            Item::sentinel(),
+        ];
+        let clustering = prepare_clusters(&items, 1, 0);
+        assert_eq!(clustering.clusters.len(), 1);
+        let cluster = clustering.clusters[0];
+        assert_eq!(cluster.item_count, 2);
+        assert_eq!(cluster.first_member, 0);
+        assert_eq!(clustering.members.len(), 2);
+        assert_eq!(
+            clustering
+                .members
+                .iter()
+                .map(|m| m.first_item)
+                .collect::<Vec<_>>(),
+            vec![1, 5]
+        );
     }
 
     #[test]
