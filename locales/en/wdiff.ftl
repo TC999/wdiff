@@ -40,3 +40,63 @@ unify.error.malformed-context = malformed context diff at line {$line}
 unify.error.missing-new-header = context diff missing `new' header at line {$line}
 unify.error.open = unable to open `{$file}'
 unify.error.only-one-file = only one filename allowed
+
+# P2: wdiff
+wdiff.usage.title = wdiff - Compares words in two files and report differences.
+wdiff.usage.usage1 = Usage: {$program} [OPTION]... FILE1 FILE2
+wdiff.usage.usage2 =    or: {$program} -d [OPTION]... [FILE]
+wdiff.usage.mandatory = Mandatory arguments to long options are mandatory for short options too.
+wdiff.usage.copyright =   -C, --copyright            display copyright then exit
+wdiff.usage.no-deleted =   -1, --no-deleted           inhibit output of deleted words
+wdiff.usage.no-inserted =   -2, --no-inserted          inhibit output of inserted words
+wdiff.usage.no-common =   -3, --no-common            inhibit output of common words
+wdiff.usage.auto-pager =   -a, --auto-pager           automatically calls a pager
+wdiff.usage.diff-input =   -d, --diff-input           use single unified diff as input
+wdiff.usage.help =   -h, --help                 display this help then exit
+wdiff.usage.ignore-case =   -i, --ignore-case          fold character case while comparing
+wdiff.usage.less-mode =   -l, --less-mode            variation of printer mode for "less"
+wdiff.usage.avoid-wraps =   -n, --avoid-wraps          do not extend fields through newlines
+wdiff.usage.printer =   -p, --printer              overstrike as for printers
+wdiff.usage.statistics =   -s, --statistics           say how many words deleted, inserted etc.
+wdiff.usage.terminal =   -t, --terminal             use termcap as for terminal displays
+wdiff.usage.version =   -v, --version              display program version then exit
+wdiff.usage.start-delete =   -w, --start-delete=STRING  string to mark beginning of delete region
+wdiff.usage.end-delete =   -x, --end-delete=STRING    string to mark end of delete region
+wdiff.usage.start-insert =   -y, --start-insert=STRING  string to mark beginning of insert region
+wdiff.usage.end-insert =   -z, --end-insert=STRING    string to mark end of insert region
+wdiff.usage.bugs = Report bugs to <wdiff-bugs@gnu.org>.
+wdiff.error.try-help = Try `{$program} --help' for more information.
+wdiff.error.term = select a terminal through the TERM environment variable
+wdiff.error.input-killed = {$program}: input program killed by signal {$signal}
+wdiff.error.output-killed = {$program}: output program killed by signal {$signal}
+wdiff.error.missing-files = missing file arguments
+wdiff.error.too-many-files = too many file arguments
+wdiff.error.one-stdin = only one file may be standard input
+
+# P2: wdiff2
+wdiff2.usage.title = wdiff - Compute word differences by internally launching `mdiff -W'.
+wdiff2.usage.subtitle = This program exists mainly to support the now oldish `wdiff' syntax.
+wdiff2.usage.usage = Usage: {$program} [OPTION]... FILE1 FILE2
+wdiff2.usage.mandatory = Mandatory arguments to long options are mandatory for short options too.
+wdiff2.usage.copyright =   -C, --copyright            display copyright then exit
+wdiff2.usage.no-deleted =   -1, --no-deleted           inhibit output of deleted words
+wdiff2.usage.no-inserted =   -2, --no-inserted          inhibit output of inserted words
+wdiff2.usage.no-common =   -3, --no-common            inhibit output of common words
+wdiff2.usage.auto-pager =   -a, --auto-pager           automatically calls a pager
+wdiff2.usage.help =   -h, --help                 display this help then exit
+wdiff2.usage.ignore-case =   -i, --ignore-case          fold character case while comparing
+wdiff2.usage.less-mode =   -l, --less-mode            variation of printer mode for "less"
+wdiff2.usage.avoid-wraps =   -n, --avoid-wraps          do not extend fields through newlines
+wdiff2.usage.printer =   -p, --printer              overstrike as for printers
+wdiff2.usage.quiet =   -q, --quiet                inhibit the `mdiff' call message
+wdiff2.usage.statistics =   -s, --statistics           say how many words deleted, inserted etc.
+wdiff2.usage.terminal =   -t, --terminal             use termcap as for terminal displays
+wdiff2.usage.version =   -v, --version              display program version then exit
+wdiff2.usage.start-delete =   -w, --start-delete=STRING  string to mark beginning of delete region
+wdiff2.usage.end-delete =   -x, --end-delete=STRING    string to mark end of delete region
+wdiff2.usage.start-insert =   -y, --start-insert=STRING  string to mark beginning of insert region
+wdiff2.usage.end-insert =   -z, --end-insert=STRING    string to mark end of insert region
+wdiff2.usage.direct = This program also tells how `mdiff' could have been called directly.
+wdiff2.usage.bugs = Report bugs to <wdiff-bugs@gnu.org>.
+wdiff2.error.try-help = Try `{$program} --help' for more information.
+wdiff2.error.missing-files = missing file arguments
