@@ -22,7 +22,8 @@
 | [0004](decisions/0004-p0-baseline-acceptance.md) | P0 基线脚手架验收与 i18n 语法澄清 | Accepted |
 | [0005](decisions/0005-p1-unify-acceptance.md) | P1 unify 移植验收 | Accepted |
 | [0006](decisions/0006-p2-wdiff-acceptance.md) | P2 wdiff 与 wdiff2 移植验收 | Accepted |
-| [0007](decisions/0007-p3-mdiff-plan.md) | P3 mdiff 实施计划 | Proposed |
+| [0007](decisions/0007-p3-mdiff-plan.md) | P3 mdiff 实施计划 | Accepted |
+| [0008](decisions/0008-p3-mdiff-acceptance.md) | P3 mdiff 移植验收 | Accepted |
 
 ## 术语
 

@@ -1,0 +1,1 @@
+mdiff -G same-a.txt same-b.txt

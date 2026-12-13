@@ -1,0 +1,19 @@
+@@@ same-a.txt
+.-
+|    -1 one
+|    -2 two
+|    -3 three
+|    -4 four
+|    -5 five
+|    -6 six
+`-> [2/2] +1 (same-b.txt)
+
+@@@ same-b.txt
+.-> [1/2] -1 (same-a.txt)
+|    +1 one
+|    +2 two
+|    +3 three
+|    +4 four
+|    +5 five
+|    +6 six
+`-

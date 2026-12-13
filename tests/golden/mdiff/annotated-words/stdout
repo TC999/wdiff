@@ -1,0 +1,4 @@
+@@@ words-a.txt
+-1 [A one two three four five six seven eight nine ten +1A] eleven
+@@@ words-b.txt
++1 [A-1 one two three four five six seven eight nine ten A] twelve

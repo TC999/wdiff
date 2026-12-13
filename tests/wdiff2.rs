@@ -166,3 +166,98 @@ mod unix_tests {
         assert_eq!(english.1, fallback.1, "English wdiff2 errors differ");
     }
 }
+
+#[cfg(unix)]
+mod real_mdiff {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    fn root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    }
+
+    fn mdiff_directory() -> PathBuf {
+        PathBuf::from(env!("CARGO_BIN_EXE_mdiff"))
+            .parent()
+            .expect("mdiff has a parent directory")
+            .to_path_buf()
+    }
+
+    fn run(args: &[&str]) -> std::process::Output {
+        let binary = PathBuf::from(env!("CARGO_BIN_EXE_wdiff2"));
+        let mut command = Command::new(binary);
+        command.args(args);
+        command.current_dir(root());
+        command.env_clear();
+        command.env("LC_ALL", "C");
+        let mut path = mdiff_directory().to_string_lossy().into_owned();
+        if let Some(existing) = std::env::var_os("PATH") {
+            let existing = existing.to_string_lossy();
+            if !existing.is_empty() {
+                path.push(':');
+                path.push_str(&existing);
+            }
+        }
+        command.env("PATH", path);
+        command.output().expect("run wdiff2")
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("wdiff-wdiff2-real-{}-{}", std::process::id(), tag));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn write_pair(directory: &std::path::Path) -> (PathBuf, PathBuf) {
+        let left = directory.join("left.txt");
+        let right = directory.join("right.txt");
+        fs::write(&left, b"hello world\n").unwrap();
+        fs::write(&right, b"hello there\n").unwrap();
+        (left, right)
+    }
+
+    #[test]
+    fn wdiff2_runs_real_mdiff() {
+        let directory = temp_dir("default");
+        let (left, right) = write_pair(&directory);
+        let output = run(&[left.to_str().unwrap(), right.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(output.stdout, b"hello [-world-]\n{+there+}\n".to_vec());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("Launching \x60mdiff -W "));
+        fs::remove_dir_all(&directory).ok();
+    }
+
+    #[test]
+    fn wdiff2_forwards_inhibit_flags_to_mdiff() {
+        let directory = temp_dir("inhibit");
+        let (left, right) = write_pair(&directory);
+        let output = run(&["-1", left.to_str().unwrap(), right.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(output.stdout, b"hello{+there+}\n".to_vec());
+        fs::remove_dir_all(&directory).ok();
+    }
+
+    #[test]
+    fn wdiff2_propagates_mdiff_exit_status() {
+        let directory = temp_dir("missing");
+        let missing = directory.join("missing.txt");
+        let output = run(&[missing.to_str().unwrap(), missing.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("No such file or directory"));
+        fs::remove_dir_all(&directory).ok();
+    }
+
+    #[test]
+    fn quiet_suppresses_launch_message_with_real_mdiff() {
+        let directory = temp_dir("quiet");
+        let (left, right) = write_pair(&directory);
+        let output = run(&["-q", left.to_str().unwrap(), right.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(0));
+        assert!(output.stderr.is_empty());
+        assert_eq!(output.stdout, b"hello [-world-]\n{+there+}\n".to_vec());
+        fs::remove_dir_all(&directory).ok();
+    }
+}

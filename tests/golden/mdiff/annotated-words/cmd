@@ -1,0 +1,1 @@
+mdiff -G -W -V words-a.txt words-b.txt
