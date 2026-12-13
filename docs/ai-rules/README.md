@@ -21,6 +21,7 @@
 | [0003](decisions/0003-termcap-to-ansi-mapping.md) | termcap `-t` 的 ANSI 映射 | Accepted |
 | [0004](decisions/0004-p0-baseline-acceptance.md) | P0 基线脚手架验收与 i18n 语法澄清 | Accepted |
 | [0005](decisions/0005-p1-unify-acceptance.md) | P1 unify 移植验收 | Accepted |
+| [0006](decisions/0006-p2-wdiff-acceptance.md) | P2 wdiff 与 wdiff2 移植验收 | Accepted |
 
 ## 术语
 
