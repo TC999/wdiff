@@ -713,6 +713,160 @@ fn write_word_stats(
     stats.write_all(b"\n")
 }
 
+/// 由 item 编号找到输入文件与文件内序号；对应 C 的 get_reference。
+fn get_reference(inputs: &[InputBuffer], number: usize) -> (usize, usize) {
+    let mut index = 0usize;
+    while index + 1 < inputs.len() && number > inputs[index].item_limit {
+        index += 1;
+    }
+    (index, number - inputs[index].first_item + 1)
+}
+
+/// 输出前缀与 merging 组的成员说明；对应 C 的 explain_group。
+#[allow(clippy::too_many_arguments)]
+fn explain_group<W: Write>(
+    out: &mut OutputState<W>,
+    prefix: u8,
+    merging_index: usize,
+    limit: usize,
+    items: &[Item],
+    clustering: &Clustering,
+    mergings: &[Merging],
+    inputs: &[InputBuffer],
+) -> io::Result<()> {
+    let member = clustering.members[mergings[merging_index].member_number];
+    let cluster = member.cluster;
+    let first = clustering.clusters[cluster].first_member;
+    let last = super::cluster_member_limit(clustering, cluster);
+    out.out.write_all(&[prefix])?;
+    for counter in first..last {
+        let member = clustering.members[counter];
+        let (input_index, number) = get_reference(inputs, member.first_item);
+        let listed = (merging_index..limit).any(|cursor| mergings[cursor].member_number == counter);
+        out.out.write_all(if listed { b" " } else { b" (" })?;
+        out.out.write_all(&inputs[input_index].nick_name)?;
+        write!(
+            out.out,
+            "{},{}",
+            number,
+            real_member_size(items, clustering, counter)
+        )?;
+        if !listed {
+            out.out.write_all(b")")?;
+        }
+    }
+    out.out.write_all(b"\n")
+}
+
+/// 行模式的合并列表（-C/-U）；对应 C 的 relist_merged_lines。
+///
+/// C 版接收 unified 与 crossed 参数但未使用，-C 与 -U 的输出相同；
+/// 这里不保留未使用的参数。
+pub fn relist_merged_lines<W: Write>(
+    out: &mut OutputState<W>,
+    items: &[Item],
+    clustering: &Clustering,
+    mergings: &[Merging],
+    inputs: &mut [InputBuffer],
+) -> io::Result<()> {
+    for input in inputs.iter_mut() {
+        input.rewind();
+    }
+
+    let mut merging_index = 0usize;
+    while merging_index < mergings.len() {
+        let group_start = merging_index;
+        let mut group_end = group_start + 1;
+        while group_end < mergings.len() && !mergings[group_end].group_flag {
+            group_end += 1;
+        }
+
+        // 输出成员之前的差异；交叉成员单独解释。
+        for (offset, merging) in mergings[group_start..group_end].iter().enumerate() {
+            let cursor = group_start + offset;
+            let merging = *merging;
+            let member = clustering.members[merging.member_number];
+            {
+                let input = &mut inputs[merging.input_number];
+                input.copy_until(out, member.first_item, MarginMode::File)?;
+            }
+            if merging.cross_flag {
+                explain_group(
+                    out,
+                    b'/',
+                    cursor,
+                    cursor + 1,
+                    items,
+                    clustering,
+                    mergings,
+                    inputs,
+                )?;
+                {
+                    let input = &mut inputs[merging.input_number];
+                    input.copy_member_proper(out, items, clustering, merging.member_number)?;
+                }
+                explain_group(
+                    out,
+                    b'\\',
+                    cursor,
+                    cursor + 1,
+                    items,
+                    clustering,
+                    mergings,
+                    inputs,
+                )?;
+            }
+        }
+
+        // 描述成员，并将其跳过。
+        explain_group(
+            out,
+            b'/',
+            group_start,
+            group_end,
+            items,
+            clustering,
+            mergings,
+            inputs,
+        )?;
+
+        let mut listed = false;
+        for merging in &mergings[group_start..group_end] {
+            let merging = *merging;
+            if merging.cross_flag {
+                continue;
+            }
+            let input = &mut inputs[merging.input_number];
+            if listed {
+                input.skip_member_proper(out, items, clustering, merging.member_number)?;
+            } else {
+                input.copy_member_proper(out, items, clustering, merging.member_number)?;
+                listed = true;
+            }
+        }
+
+        explain_group(
+            out,
+            b'\\',
+            group_start,
+            group_end,
+            items,
+            clustering,
+            mergings,
+            inputs,
+        )?;
+
+        merging_index = group_end;
+    }
+
+    // 复制剩余内容。
+    for input in inputs.iter_mut() {
+        let limit = input.item_limit;
+        input.copy_until(out, limit, MarginMode::File)?;
+    }
+    Ok(())
+}
+
 /// 词模式的合并列表；对应 C 的 relist_merged_words。
 ///
 /// inputs 必须恰好两个，按命令行顺序对应 left 与 right；调用前须已
@@ -1255,5 +1409,83 @@ mod tests {
             b"file0.txt: 2 words  2 100% common  0 0% deleted  0 0% changed\n\
 file1.txt: 2 words  2 100% common  0 0% inserted  0 0% changed\n"
         );
+    }
+
+    fn run_line_listing(files: &[&[u8]]) -> Vec<u8> {
+        let study = crate::mdiff::StudyOptions::default();
+        let mut items = vec![Item::sentinel()];
+        let mut buffers = Vec::new();
+        for (index, content) in files.iter().enumerate() {
+            let first_item = items.len();
+            items.extend(crate::mdiff::study_bytes(content, &study));
+            let item_limit = items.len();
+            items.push(Item::sentinel());
+            let mut buffer = InputBuffer::new(content.to_vec(), first_item);
+            buffer.item_limit = item_limit;
+            buffer.nick_name = if files.len() == 2 {
+                if index == 0 {
+                    b"-".to_vec()
+                } else {
+                    b"+".to_vec()
+                }
+            } else {
+                vec![b'a' + index as u8]
+            };
+            buffers.push(buffer);
+        }
+        let ranges: Vec<crate::mdiff::InputRange> = buffers
+            .iter()
+            .map(|buffer| crate::mdiff::InputRange {
+                first_item: buffer.first_item,
+                item_limit: buffer.item_limit,
+            })
+            .collect();
+        let clustering = crate::mdiff::prepare_clusters(&items, 1, 0);
+        let indirect = crate::mdiff::prepare_indirects(&clustering);
+        let mergings = crate::mdiff::prepare_mergings(&items, &clustering, &indirect, &ranges);
+
+        let mut emphases = vec![InputEmphasis::default(); buffers.len()];
+        initialize_strings(&mut emphases, false, false);
+        for (buffer, emphasis) in buffers.iter_mut().zip(emphases) {
+            buffer.emphasis = emphasis;
+        }
+
+        let mut state = OutputState::new(Vec::new(), options());
+        relist_merged_lines(
+            &mut state,
+            &items,
+            &clustering,
+            &mergings.mergings,
+            &mut buffers,
+        )
+        .unwrap();
+        state.out
+    }
+
+    #[test]
+    fn relist_lines_matches_oracle_example() {
+        // oracle: mdiff -C p-q.txt q-p.txt（成员行首的未初始化字节除外）
+        let out = run_line_listing(&[b"p\nq\n", b"q\np\n"]);
+        assert_eq!(
+            out,
+            b"/ (-2,1) +1,1\n q\n\\ (-2,1) +1,1\n\
+/ -1,1 +2,1\n p\n\\ -1,1 +2,1\n\
+/ -2,1 (+1,1)\n q\n\\ -2,1 (+1,1)\n"
+        );
+    }
+
+    #[test]
+    fn relist_lines_lists_common_members() {
+        // oracle: mdiff -C same.txt same.txt（成员行首的未初始化字节除外）
+        let out = run_line_listing(&[b"same\n", b"same\n"]);
+        assert_eq!(out, b"/ -1,1 +1,1\n same\n\\ -1,1 +1,1\n");
+    }
+
+    #[test]
+    fn relist_lines_uses_letters_for_three_inputs() {
+        let out = run_line_listing(&[b"one\ntwo\n", b"one\nthree\n", b"two\n"]);
+        assert!(out.starts_with(b"/ "));
+        assert!(out.windows(2).any(|window| window == b"a1"));
+        assert!(out.windows(2).any(|window| window == b"b1"));
     }
 }

@@ -75,7 +75,10 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
   1. Filler 边距：nick_name 长度为 1 时 C 的 make_margin 输出未初始化的栈字节（每次运行不同）；Rust 输出空串。
   2. 文件末尾无换行：C 的 copy_word_item 在 cursor == limit 时仍读取 limit 之外的内存，可能输出 NUL/垃圾；Rust 在行尾停止。C 的 copy_whitespace 断言在此时 abort；Rust release 构建安全返回，debug 构建保留 debug_assert。
 - output 模块测试 18 个；单元测试总数 113。
-- 下一步实现 relist_merged_lines 与 relist_annotated_files。
+- relist_merged_lines（-C/-U）已实现：包含 get_reference、explain_group 与逐组输出；对应 mdiff.c 1983–2010 与 3428–3526。C 版接收 unified/crossed 参数但未使用，-C 与 -U 输出相同，Rust 不保留未使用参数。
+- 对拍：行模式 400 个随机样例（两文件与三文件，-C 与 -U 随机）与 oracle 逐字节比较；除 Filler 边距的未初始化字节外一致。
+- output 模块测试 21 个；单元测试总数 116。
+- 下一步实现 relist_annotated_files 与 mdiff 的 CLI/输入接入。
 
 ## 规范修正
 
