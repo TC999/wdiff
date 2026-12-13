@@ -1,0 +1,55 @@
+# 0007 P3 mdiff 实施计划
+
+- 状态：Proposed
+- 日期：2026-12-13
+- 关联：AGENTS.md 阶段顺序、02-tech-stack.md、ADR-0002、ADR-0003、ADR-0006
+
+## 背景
+
+P3 的目标是移植 mdiff：读入多个文件、计算词或行的校验和、把相同校验和聚成簇、合并相邻簇、按多种格式输出差异与相似性，并让 wdiff2 的端到端调用真正工作。
+
+侦察结论：
+
+- upstream/wdiff-1.2.3/src/mdiff.c 共 4420 行；主要函数包括 alloc_and_compile_regex、item_type、new_item、new_sentinel、identical_size、item_distance、swallow_input、new_input、open_input、close_input、input_line、cluster 相关函数、merge 相关函数，以及 relist_annotated_files、relist_merged_lines、relist_merged_words、usage、main。
+- 选项串为 "0123ABC::D:F:GHI:J:KL:NO:PQ:RS:TU::VWX:Y:Z:abc::dehijklmnopqrs:tu::vw:xyz"；长选项表在 128–186 行，约 60 项，包含 optional_argument（-c、-u、-S、-Z、-a）与 flag 型长选项（--help/--version）。
+- usage 在 3759–4005 行；其中大量段落被 /*** ... ***/ 注释，实际输出的段落为：标题与 Usage、Operation modes、Formatting output、Debugging（DEBUGGING=1）、Word mode options，最后是 "With no FILE..." 与 Report bugs。
+- 上游 tests/cluster.at 没有实际用例（末尾为 "Tests not ready" 与 exit 77）。因此 P3 判据中的 cluster.at 全绿等价于"无实际检查"；mdiff 的行为基线必须用本地构建的 C 版 oracle 自建 golden。
+- 仓库外的临时 out-of-tree 构建已能产出 mdiff（正则使用系统 POSIX regex，termcap 缺失由 ADR-0003 的 ANSI 映射替代 -z）。
+- mdiff 的退出码为 0/1/2（EXIT_SUCCESS/EXIT_DIFFERENCE/EXIT_ERROR）；多个选项在 C 中本身就是 UNIMPLEMENTED（打印 "ignoring option ... (not implemented)" 后继续），移植时须逐项保留。
+
+## 决策
+
+P3 分五步实施，每步独立提交、独立验收，不跳步：
+
+1. **P3.1 输入层与校验和**
+   - 实现 ITEM/WORD/INPUT 的数据模型、open_input/close_input/input_line、swallow_input、校验和计算。
+   - 校验和按字节：checksum = (checksum << 5) + (checksum >> 27) + byte；位宽与掩码以 C 源码为准。
+   - 验收：单元测试覆盖校验和、空文件、目录/缺失文件错误、单文件与 stdin；与 oracle 的 -v 统计输出对拍（若 -v 可独立观察）。
+
+2. **P3.2 聚类**
+   - 实现 identical_size、item_distance、簇的建立与合并，处理 -J 最小尺寸、-j 分隔符、-O/-I 正则、-i/-b/-w 空白与大小写选项。
+   - 验收：构造多文件小样例，与 oracle 的聚类结果对拍（通过 relist 输出或 -0 调试输出）。
+
+3. **P3.3 输出与强调**
+   - 实现 relist_annotated_files、relist_merged_lines、relist_merged_words 及三种输出形态（默认 annotation、行模式、词模式 -W），-1/-2/-3、-A/-k/-m/-o/-z、-T/-V/-t/-l。
+   - 验收：与 oracle 对拍 stdout/stderr/退出码；词模式与 wdiff 的强调逻辑复用 emphasis 模块。
+
+4. **P3.4 高级选项**
+   - -L 标签、-S 字符串、-G relist-files、-R/-s/-J 等；确认 C 中 UNIMPLEMENTED 的选项逐字保留其提示。
+   - regex 使用 ADR-0002 的 regex crate；语法差异在 ADR-0002 边界内，测试显式断言。
+
+5. **P3.5 验收与 wdiff2 端到端**
+   - 新增 tests/mdiff_*.rs 与自建 golden；cluster.at 无实际用例，在 ADR 中记录。
+   - wdiff2 的集成测试从假 mdiff 切换为真实 mdiff 端到端；保留参数转发测试。
+   - 记录 P3 验收 ADR（0008），更新 README 索引。
+
+## 备选方案
+
+- 一次性移植全部 4420 行：否决。状态机、聚类与输出耦合紧，单轮无法可靠对拍，且容易引入静默偏差。
+- 跳过聚类直接按输入顺序输出：否决。会改变 mdiff 的核心语义与输出顺序。
+
+## 影响
+
+- Cargo.toml 将在 P3.2 引入 regex（精确锁定版本，按 ADR-0002），这是白名单内唯一外部 crate。
+- 信号处理沿用 ADR-0006 的偏差（无 libc）：SIGPIPE 以 BrokenPipe 退出 2，SIGINT/SIGTERM 用默认行为；该偏差仍待用户书面确认。
+- P3 完成前，wdiff2 的端到端输出仍使用假 mdiff 测试；P3.5 切换。
