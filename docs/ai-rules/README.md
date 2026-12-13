@@ -24,6 +24,7 @@
 | [0006](decisions/0006-p2-wdiff-acceptance.md) | P2 wdiff 与 wdiff2 移植验收 | Accepted |
 | [0007](decisions/0007-p3-mdiff-plan.md) | P3 mdiff 实施计划 | Accepted |
 | [0008](decisions/0008-p3-mdiff-acceptance.md) | P3 mdiff 移植验收 | Accepted |
+| [0009](decisions/0009-p4-distribution.md) | P4 分发与安装布局 | Accepted |
 
 ## 术语
 

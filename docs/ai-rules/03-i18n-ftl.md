@@ -69,6 +69,14 @@ impl Catalog {
 3. 编译期 `LOCALEDIR/<lang>/wdiff.ftl`（Unix：`$prefix/share/locale`，与原 gettext 安装路径一致）；
 4. 内置英文常量。
 
+### 3.5 安装布局与分发
+
+- `tools/install.sh` 按 `PREFIX`（默认 `/usr/local`）、`DESTDIR`、`PROFILE`（默认 `release`）安装：
+  - `<prefix>/bin/{wdiff,wdiff2,unify,mdiff}`（0755）；
+  - `<prefix>/share/locale/<lang>/wdiff.ftl`（0644，与 gettext `LOCALEDIR` 一致）。
+- 编译期 `LOCALEDIR` 由构建时的 `WDIFF_LOCALEDIR` 指定（`option_env!`），运行时同名变量优先覆盖。
+- 验收：`tests/install.rs` 覆盖安装布局与运行时覆盖；编译期路径按 ADR-0009 的手工步骤验证。
+
 ### 3.4 错误与回退
 
 - 文件不存在、语法错误、key 缺失：**stderr 警告一次**（`--verbose` 下打印细节），随后回退英文。
