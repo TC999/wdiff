@@ -52,12 +52,10 @@ impl Catalog {
             warned: RefCell::new(HashSet::new()),
             english_cache: RefCell::new(HashMap::new()),
         };
-        let mut any_file = false;
         for language in &chain {
             let Some((path, result)) = read(language) else {
                 continue;
             };
-            any_file = true;
             match result {
                 Ok(content) => {
                     let path_text = path.to_string_lossy().into_owned();
@@ -75,12 +73,6 @@ impl Catalog {
                     );
                 }
             }
-        }
-        if !any_file && !chain.is_empty() {
-            catalog.warn_once(
-                "no-catalog",
-                &format!("no translation catalog found for '{}'", chain.join(":")),
-            );
         }
         catalog
     }
@@ -429,10 +421,9 @@ fn parse_message_line(line: &str) -> Option<(String, String)> {
     {
         return None;
     }
-    Some((
-        key.to_string(),
-        value.trim_start_matches([' ', '\t']).to_string(),
-    ))
+    // 只去掉 "=" 后的一个分隔空格；其余前导空白属于消息值。
+    let value = value.strip_prefix(' ').unwrap_or(value);
+    Some((key.to_string(), value.to_string()))
 }
 
 fn flush_message(
