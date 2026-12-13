@@ -67,3 +67,8 @@ term（`-term`）、attribute（`.attr`）、消息引用（`{ msg }`）、内�
 - 03-i18n-ftl.md 的"ADR 定案"处引用本 ADR；
 - 测试需覆盖：续行拼接、未知变量、无 default 复数分支、语法错误恢复、重复 key、BOM/CRLF、浮点预格式化；
 - 未来若要支持 attribute 或 term，需新 ADR，不得在实现中静默扩展。
+
+## 补充（2026-12-13，ADR-0004）
+
+- key 字符集扩展为 `[A-Za-z0-9_.-]+`，与 `03-i18n-ftl.md` §4.1 的 key 命名一致。
+- 多行 select 的顶格结束 `}` 作为续行处理（按未转义花括号深度判断）。

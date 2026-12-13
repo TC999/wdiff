@@ -19,6 +19,7 @@
 | [0001](decisions/0001-ftl-syntax-subset.md) | Fluent `.ftl` 支持子集与回退规则 | Accepted |
 | [0002](decisions/0002-regex-crate-waiver.md) | `regex` crate 豁免与语法兼容边界 | Accepted |
 | [0003](decisions/0003-termcap-to-ansi-mapping.md) | termcap `-t` 的 ANSI 映射 | Accepted |
+| [0004](decisions/0004-p0-baseline-acceptance.md) | P0 基线脚手架验收与 i18n 语法澄清 | Accepted |
 
 ## 术语
 

@@ -50,6 +50,7 @@
   - golden 期望文本直接取自 `.at`，放在 `tests/golden/`；
   - 依赖 shell 的步骤（管道、重定向、`test -f`）在测试中显式建模，不得跳过。
 - `AT_CHECK` 中依赖平台的部分（如 `less` 可用性、终端能力）须显式标注并单独跑 `-t` 专项用例。
+- 提取工具：`tools/extract-golden.py`（开发期 Python 脚本，不参与 Cargo 构建）把 `AT_DATA`/`AT_CHECK` 展开为 `tests/fixtures/` 与 `tests/golden/`；产物按 `AT_SETUP` 分组并随仓库提交。
 
 ## 3. 验收清单（每次提交前 MUST）
 
