@@ -9,6 +9,7 @@
 pub mod cli;
 pub mod emphasis;
 pub mod i18n;
+pub mod mdiff;
 pub mod pipe;
 pub mod stats;
 pub mod tempfile;
