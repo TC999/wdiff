@@ -1,0 +1,37 @@
+*** A.txt	2026-12-13 21:35:53.732820626 +0800
+--- B.txt	2026-12-13 21:35:53.741820468 +0800
+***************
+*** 1,5 ****
+  alpha
+! bravo
+  charlie
+  delta
+  echo
+--- 1,5 ----
+  alpha
+! BRAVO
+  charlie
+  delta
+  echo
+***************
+*** 12,20 ****
+  lima
+  mike
+  november
+! oscar
+  papa
+  quebec
+  romeo
+! sierra
+  tango
+--- 12,21 ----
+  lima
+  mike
+  november
+! OSCAR
+  papa
+  quebec
+  romeo
+! SIERRA
+  tango
++ extra
