@@ -37,7 +37,7 @@ P3 的目标是移植 mdiff：读入多个文件、计算词或行的校验和�
 5. -I/-O 正则未实现：打印 UNIMPLEMENTED 提示；属 P3.4 计划。
 6. -l 与 -G 组合时 C 为每文件启动一次 pr（带 -h 文件名），Rust 只启动一次 pr。
 7. 上游缺陷照搬：long --show-links 映射到短选项 'R'（不生效）、long --word-mode 要求参数。
-8. mdiff 的 i18n：P4 已接入 .ftl，en 与 zh_CN 覆盖全部 mdiff 键；fr 尚未提供 mdiff 键（缺键时回退英文并告警）；io::Error 的 strerror 文本仍为英文。
+8. mdiff 的 i18n：P4 已接入 .ftl，en、zh_CN、fr 均覆盖全部 mdiff 键；io::Error 的 strerror 文本仍为英文。
 9. 信号与 pager 偏差沿用 ADR-0006。
 
 ## 备选方案

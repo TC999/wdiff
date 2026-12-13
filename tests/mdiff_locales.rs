@@ -61,3 +61,22 @@ fn chinese_statistics_are_loaded() {
     assert!(stderr.contains("正在读取"));
     assert!(stderr.contains("工作汇总：1 个簇，2 个成员"));
 }
+
+#[test]
+fn french_help_is_loaded() {
+    let output = run_with_locale(&["--help"], Some("fr"));
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("mdiff — Traiter plusieurs fichiers"));
+    assert!(stdout.contains("Modes opératoires"));
+    assert!(!stdout.contains("Report bugs to"));
+}
+
+#[test]
+fn french_statistics_are_loaded() {
+    let output = run_with_locale(&["-v", "-G", "same-a.txt", "same-b.txt"], Some("fr"));
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Lecture de"));
+    assert!(stderr.contains("Résumé du travail"));
+}
