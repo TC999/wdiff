@@ -43,6 +43,10 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
    - wdiff2 的集成测试从假 mdiff 切换为真实 mdiff 端到端；保留参数转发测试。
    - 记录 P3 验收 ADR（0008），更新 README 索引。
 
+## 规范修正
+
+- 04 §1.3 原写校验和为 checksum >> 27；mdiff.c 的 ADJUST_CHECKSUM 在 BITS_PER_TYPE=2 时为 checksum >> 25，且 struct item 的 checksum 字段为 30 位（unsigned 32 位减去 2 位类型）。已按源码修正 04，并用 oracle 的 -0 输出验证（"hello world\n" 的 checksum 为 11b40694，"hello there\n" 为 0b3d9eb4）。
+
 ## 备选方案
 
 - 一次性移植全部 4420 行：否决。状态机、聚类与输出耦合紧，单轮无法可靠对拍，且容易引入静默偏差。

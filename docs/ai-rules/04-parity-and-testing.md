@@ -22,7 +22,7 @@
 - 不可 seek 输入（stdin、进程替换）先转存临时文件；
 - `\r` 与 `\n` 均视为行界；
 - 词分割按字节 ASCII `isspace`（空格、`\t`、`\n`、`\v`、`\f`、`\r`），**不得**扩到 Unicode 空白语义；
-- 校验和按字节计算，与 C 版位运算法则一致（`checksum = (checksum << 5) + (checksum >> 27) + byte`，类型/校验和位宽以源码为准）。
+- 校验和按字节计算，与 C 版位运算法则一致（`checksum = (checksum << 5) + (checksum >> 25) + byte`；中间值为 32 位 unsigned，最终存入 item 的 30 位字段；`BITS_PER_TYPE = 2`，见 [ADR 0007](decisions/0007-p3-mdiff-plan.md) 的规范修正）。
 
 ### 1.4 强调/终端模式
 
