@@ -11,6 +11,7 @@ pub mod emphasis;
 pub mod i18n;
 pub mod pipe;
 pub mod stats;
+pub mod tempfile;
 
 /// 上游包名，对应 C 源码中的 `PACKAGE`。
 pub const PACKAGE: &str = "wdiff";
