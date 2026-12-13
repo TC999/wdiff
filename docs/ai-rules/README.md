@@ -20,6 +20,7 @@
 | [0002](decisions/0002-regex-crate-waiver.md) | `regex` crate 豁免与语法兼容边界 | Accepted |
 | [0003](decisions/0003-termcap-to-ansi-mapping.md) | termcap `-t` 的 ANSI 映射 | Accepted |
 | [0004](decisions/0004-p0-baseline-acceptance.md) | P0 基线脚手架验收与 i18n 语法澄清 | Accepted |
+| [0005](decisions/0005-p1-unify-acceptance.md) | P1 unify 移植验收 | Accepted |
 
 ## 术语
 
