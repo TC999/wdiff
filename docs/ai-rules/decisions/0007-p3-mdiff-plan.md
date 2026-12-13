@@ -43,6 +43,20 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
    - wdiff2 的集成测试从假 mdiff 切换为真实 mdiff 端到端；保留参数转发测试。
    - 记录 P3 验收 ADR（0008），更新 README 索引。
 
+### P3.2b 聚类主体：已确认的算法轮廓
+
+下一轮实现 prepare_clusters / prepare_indirects / prepare_mergings 时按以下边界逐行核对 C 源码：
+
+1. **排序**：indirect_item_array 收集所有 NORMAL/DELIMS 的 item 索引，用 compare_for_checksum_runs 排序（已实现该比较器）。
+2. **公共大小**：以每个 cluster_set 起点，用 identical_size 逐对计算相邻成员的公共长度，写入 size_array；小于 minimum_size（-J）的成员截断该 set。
+3. **按长度分层**：对每个 set，从当前最大 cluster_size 向下递减，把"相邻且公共长度 >= cluster_size"的成员归为一个 cluster；用 item_distance 检测成员是否为另一成员的子集，若是则缩短 size_array 中的长度并重新分组。
+4. **成员顺序**：用 sorter_array + compare_for_positions 对同簇成员排序，再通过 new_cluster/new_member 写入 cluster_array/member_array。
+5. **indirects**：prepare_indirects 为每个 member 建立跨文件的间接索引（member_array 的间接排列），供合并与输出遍历。
+6. **mergings**：prepare_mergings 按 group/cross 合并成员，处理重叠（active_elsewhere）与相同起点，生成 merging_array，供 relist_* 输出。
+7. 上述每步都受 debugging（-0）输出约束；实现后用 oracle 的 -0 cluster/member/merging 明细逐项对拍。
+
+尚未实现的部分不在本轮提交任何半成品；下一轮以 prepare_clusters 为起点。
+
 ## 规范修正
 
 - 04 §1.3 原写校验和为 checksum >> 27；mdiff.c 的 ADJUST_CHECKSUM 在 BITS_PER_TYPE=2 时为 checksum >> 25，且 struct item 的 checksum 字段为 30 位（unsigned 32 位减去 2 位类型）。已按源码修正 04，并用 oracle 的 -0 输出验证（"hello world\n" 的 checksum 为 11b40694，"hello there\n" 为 0b3d9eb4）。
