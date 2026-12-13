@@ -8,6 +8,7 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
 use wdiff::cli::{ArgKind, LongOption, Parser};
+use wdiff::i18n::{Arg, Catalog};
 use wdiff::mdiff::input::{read_input, study_all_inputs, InputError};
 use wdiff::mdiff::output::{
     initialize_strings, relist_annotated_files, relist_merged_lines, relist_merged_words,
@@ -252,108 +253,141 @@ fn fatal(program: &str, message: &str, err: &mut impl Write) -> ! {
     std::process::exit(2);
 }
 
+/// usage 输出的各行；空 key 表示空行。对应 C 的 usage 文本。
+const USAGE_LINES: &[(&str, &str)] = &[
+    (
+        "mdiff.usage.title1",
+        "mdiff - Studies multiple files and searches for similar sequences, it then",
+    ),
+    (
+        "mdiff.usage.title2",
+        "produces possibly detailed lists of differences and similarities.",
+    ),
+    ("", ""),
+    (
+        "mdiff.usage.usage",
+        "Usage: {$program} [OPTION]... [FILE]...",
+    ),
+    ("", ""),
+    ("mdiff.usage.operation", "Operation modes:"),
+    ("mdiff.usage.help", "  -h                     (ignored)"),
+    (
+        "mdiff.usage.verbose",
+        "  -v, --verbose          report a few statistics on stderr",
+    ),
+    (
+        "mdiff.usage.help-option",
+        "      --help             display this help then exit",
+    ),
+    (
+        "mdiff.usage.version-option",
+        "      --version          display program version then exit",
+    ),
+    ("", ""),
+    ("mdiff.usage.formatting", "Formatting output:"),
+    (
+        "mdiff.usage.initial-tab",
+        "  -T, --initial-tab       produce TAB instead of initial space",
+    ),
+    (
+        "mdiff.usage.paginate",
+        "  -l, --paginate          paginate output through \x60pr'",
+    ),
+    (
+        "mdiff.usage.string",
+        "  -S, --string[=STRING]   take note of another user STRING",
+    ),
+    (
+        "mdiff.usage.show-links",
+        "  -V, --show-links        give file and line references in annotations",
+    ),
+    (
+        "mdiff.usage.expand-tabs",
+        "  -t, --expand-tabs       expand tabs to spaces in the output",
+    ),
+    ("", ""),
+    ("mdiff.usage.debugging-header", "Debugging:"),
+    (
+        "mdiff.usage.debugging",
+        "  -0, --debugging   output many details about what is going on",
+    ),
+    ("", ""),
+    ("mdiff.usage.word-header", "Word mode options:"),
+    (
+        "mdiff.usage.no-deleted",
+        "  -1, --no-deleted           inhibit output of deleted words",
+    ),
+    (
+        "mdiff.usage.no-inserted",
+        "  -2, --no-inserted          inhibit output of inserted words",
+    ),
+    (
+        "mdiff.usage.no-common",
+        "  -3, --no-common            inhibit output of common words",
+    ),
+    (
+        "mdiff.usage.auto-pager",
+        "  -A, --auto-pager           automatically calls a pager",
+    ),
+    (
+        "mdiff.usage.less-mode",
+        "  -k, --less-mode            variation of printer mode for \"less\"",
+    ),
+    (
+        "mdiff.usage.avoid-wraps",
+        "  -m, --avoid-wraps          do not extend fields through newlines",
+    ),
+    (
+        "mdiff.usage.printer",
+        "  -o, --printer              overstrike as for printers",
+    ),
+    (
+        "mdiff.usage.terminal",
+        "  -z, --terminal             use termcap as for terminal displays",
+    ),
+    (
+        "mdiff.usage.item-regexp",
+        "  -O, --item-regexp=REGEXP   compare items as defined by REGEXP",
+    ),
+    (
+        "mdiff.usage.word-mode",
+        "  -W, --word-mode            compare words instead of lines",
+    ),
+    ("", ""),
+    (
+        "mdiff.usage.stdin",
+        "With no FILE, or when FILE is -, read standard input.",
+    ),
+    ("", ""),
+    ("mdiff.usage.bugs", "Report bugs to <wdiff-bugs@gnu.org>."),
+];
+
 /// 输出用法信息并退出；对应 C 的 usage。
-fn usage(program: &str, status: i32, out: &mut impl Write, err: &mut impl Write) -> ! {
+fn usage(
+    catalog: &Catalog,
+    program: &str,
+    status: i32,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> ! {
     if status != 0 {
-        let _ = writeln!(err, "Try \x60{} --help' for more information.", program);
+        let message = catalog.t(
+            "mdiff.error.try-help",
+            "Try \x60{$program} --help' for more information.",
+            &[("program", Arg::Str(program))],
+        );
+        let _ = writeln!(err, "{}", message);
         let _ = err.flush();
     } else {
-        let _ = writeln!(
-            out,
-            "mdiff - Studies multiple files and searches for similar sequences, it then"
-        );
-        let _ = writeln!(
-            out,
-            "produces possibly detailed lists of differences and similarities."
-        );
-        let _ = writeln!(out);
-        let _ = writeln!(out, "Usage: {} [OPTION]... [FILE]...", program);
-        let _ = writeln!(out);
-        let _ = writeln!(out, "Operation modes:");
-        let _ = writeln!(out, "  -h                     (ignored)");
-        let _ = writeln!(
-            out,
-            "  -v, --verbose          report a few statistics on stderr"
-        );
-        let _ = writeln!(out, "      --help             display this help then exit");
-        let _ = writeln!(
-            out,
-            "      --version          display program version then exit"
-        );
-        let _ = writeln!(out);
-        let _ = writeln!(out, "Formatting output:");
-        let _ = writeln!(
-            out,
-            "  -T, --initial-tab       produce TAB instead of initial space"
-        );
-        let _ = writeln!(
-            out,
-            "  -l, --paginate          paginate output through \x60pr'"
-        );
-        let _ = writeln!(
-            out,
-            "  -S, --string[=STRING]   take note of another user STRING"
-        );
-        let _ = writeln!(
-            out,
-            "  -V, --show-links        give file and line references in annotations"
-        );
-        let _ = writeln!(
-            out,
-            "  -t, --expand-tabs       expand tabs to spaces in the output"
-        );
-        let _ = writeln!(out);
-        let _ = writeln!(out, "Debugging:");
-        let _ = writeln!(
-            out,
-            "  -0, --debugging   output many details about what is going on"
-        );
-        let _ = writeln!(out);
-        let _ = writeln!(out, "Word mode options:");
-        let _ = writeln!(
-            out,
-            "  -1, --no-deleted           inhibit output of deleted words"
-        );
-        let _ = writeln!(
-            out,
-            "  -2, --no-inserted          inhibit output of inserted words"
-        );
-        let _ = writeln!(
-            out,
-            "  -3, --no-common            inhibit output of common words"
-        );
-        let _ = writeln!(
-            out,
-            "  -A, --auto-pager           automatically calls a pager"
-        );
-        let _ = writeln!(
-            out,
-            "  -k, --less-mode            variation of printer mode for \"less\""
-        );
-        let _ = writeln!(
-            out,
-            "  -m, --avoid-wraps          do not extend fields through newlines"
-        );
-        let _ = writeln!(
-            out,
-            "  -o, --printer              overstrike as for printers"
-        );
-        let _ = writeln!(
-            out,
-            "  -z, --terminal             use termcap as for terminal displays"
-        );
-        let _ = writeln!(
-            out,
-            "  -O, --item-regexp=REGEXP   compare items as defined by REGEXP"
-        );
-        let _ = writeln!(
-            out,
-            "  -W, --word-mode            compare words instead of lines"
-        );
-        let _ = writeln!(out);
-        let _ = writeln!(out, "With no FILE, or when FILE is -, read standard input.");
-        let _ = writeln!(out);
-        let _ = writeln!(out, "Report bugs to <wdiff-bugs@gnu.org>.");
+        let args = [("program", Arg::Str(program))];
+        for (key, english) in USAGE_LINES {
+            if key.is_empty() {
+                let _ = writeln!(out);
+            } else {
+                let line = catalog.t(key, english, &args);
+                let _ = writeln!(out, "{}", line);
+            }
+        }
         let _ = out.flush();
     }
     std::process::exit(status);
@@ -384,12 +418,13 @@ fn print_version(out: &mut impl Write) -> ! {
     std::process::exit(0);
 }
 
-fn unimplemented(program: &str, option: &str, err: &mut impl Write) {
-    let _ = writeln!(
-        err,
-        "{}: ignoring option {} (not implemented)",
-        program, option
+fn unimplemented(catalog: &Catalog, program: &str, option: &str, err: &mut impl Write) {
+    let message = catalog.t(
+        "mdiff.option-unimplemented",
+        "ignoring option {$option} (not implemented)",
+        &[("option", Arg::Str(option))],
     );
+    let _ = writeln!(err, "{}: {}", program, message);
 }
 
 fn atoi(text: &str) -> i32 {
@@ -427,14 +462,6 @@ fn arg_string(matched: &wdiff::cli::OptMatch) -> Option<String> {
         .map(|value| value.to_string_lossy().into_owned())
 }
 
-fn plural(count: usize) -> &'static str {
-    if count == 1 {
-        ""
-    } else {
-        "s"
-    }
-}
-
 fn main() -> ExitCode {
     let argv: Vec<OsString> = std::env::args_os().collect();
     let program = argv
@@ -446,17 +473,18 @@ fn main() -> ExitCode {
     let mut out = stdout.lock();
     let mut err = stderr.lock();
 
+    let catalog = Catalog::load("wdiff");
     let mut options = Options::new();
     let mut parser = Parser::new(&argv[1..], OPTSTRING, LONG_OPTIONS);
     for item in parser.by_ref() {
         match item {
             Err(error) => {
                 let _ = err.write_all(error.message(&program).as_bytes());
-                usage(&program, 2, &mut out, &mut err);
+                usage(&catalog, &program, 2, &mut out, &mut err);
             }
             Ok(matched) => {
                 if matched.name == Some("help") {
-                    usage(&program, 0, &mut out, &mut err);
+                    usage(&catalog, &program, 0, &mut out, &mut err);
                 }
                 if matched.name == Some("version") {
                     print_version(&mut out);
@@ -471,11 +499,11 @@ fn main() -> ExitCode {
                     b'3' => options.inhibit_common = true,
                     b'A' => options.autopager = true,
                     b'B' => options.ignore_blank_lines = true,
-                    b'D' => unimplemented(&program, "--ifdef", &mut err),
-                    b'F' => unimplemented(&program, "--show-function-line", &mut err),
+                    b'D' => unimplemented(&catalog, &program, "--ifdef", &mut err),
+                    b'F' => unimplemented(&catalog, &program, "--show-function-line", &mut err),
                     b'G' => options.relist_files = true,
-                    b'H' => unimplemented(&program, "--speed-large-files", &mut err),
-                    b'I' => unimplemented(&program, "--ignore-matching-lines", &mut err),
+                    b'H' => unimplemented(&catalog, &program, "--speed-large-files", &mut err),
+                    b'I' => unimplemented(&catalog, &program, "--ignore-matching-lines", &mut err),
                     b'J' => {
                         if let Some(arg) = arg_string(&matched) {
                             options.minimum_size = atoi(&arg);
@@ -486,34 +514,36 @@ fn main() -> ExitCode {
                             options.find_termcap = 1;
                         }
                     }
-                    b'L' => unimplemented(&program, "--label", &mut err),
-                    b'N' => unimplemented(&program, "--new-file", &mut err),
-                    b'O' => unimplemented(&program, "--compare-words", &mut err),
-                    b'P' => unimplemented(&program, "--unidirectional-new-file", &mut err),
+                    b'L' => unimplemented(&catalog, &program, "--label", &mut err),
+                    b'N' => unimplemented(&catalog, &program, "--new-file", &mut err),
+                    b'O' => unimplemented(&catalog, &program, "--compare-words", &mut err),
+                    b'P' => {
+                        unimplemented(&catalog, &program, "--unidirectional-new-file", &mut err)
+                    }
                     b'Q' => options.insert_start = arg_string(&matched),
                     b'R' => options.insert_stop = arg_string(&matched),
-                    b'S' => unimplemented(&program, "--starting-file", &mut err),
+                    b'S' => unimplemented(&catalog, &program, "--starting-file", &mut err),
                     b'T' => options.initial_tab = true,
                     b'U' | b'u' => {
-                        unimplemented(&program, "--unified", &mut err);
+                        unimplemented(&catalog, &program, "--unified", &mut err);
                         options.unified = true;
                     }
                     b'V' => options.show_links = true,
                     b'W' => options.word_mode = true,
-                    b'X' => unimplemented(&program, "--exclude-from", &mut err),
+                    b'X' => unimplemented(&catalog, &program, "--exclude-from", &mut err),
                     b'Y' => options.delete_start = arg_string(&matched),
                     b'Z' => options.delete_stop = arg_string(&matched),
-                    b'a' => unimplemented(&program, "--text", &mut err),
+                    b'a' => unimplemented(&catalog, &program, "--text", &mut err),
                     b'b' => {
                         options.ignore_space_change = true;
                         options.ignore_blank_lines = true;
                     }
                     b'C' | b'c' => {
-                        unimplemented(&program, "--context", &mut err);
+                        unimplemented(&catalog, &program, "--context", &mut err);
                         options.context = true;
                     }
-                    b'd' => unimplemented(&program, "--minimal", &mut err),
-                    b'e' => unimplemented(&program, "--ed", &mut err),
+                    b'd' => unimplemented(&catalog, &program, "--minimal", &mut err),
+                    b'e' => unimplemented(&catalog, &program, "--ed", &mut err),
                     b'i' => options.ignore_case = true,
                     b'j' => options.ignore_delimiters = true,
                     b'k' => {
@@ -525,32 +555,32 @@ fn main() -> ExitCode {
                     }
                     b'l' => options.paginate = true,
                     b'm' => options.avoid_wraps = true,
-                    b'n' => unimplemented(&program, "--rcs", &mut err),
+                    b'n' => unimplemented(&catalog, &program, "--rcs", &mut err),
                     b'o' => options.overstrike = true,
-                    b'p' => unimplemented(&program, "--show-c-function", &mut err),
-                    b'q' => unimplemented(&program, "--brief", &mut err),
-                    b'r' => unimplemented(&program, "--recursive", &mut err),
+                    b'p' => unimplemented(&catalog, &program, "--show-c-function", &mut err),
+                    b'q' => unimplemented(&catalog, &program, "--brief", &mut err),
+                    b'r' => unimplemented(&catalog, &program, "--recursive", &mut err),
                     b't' => {
                         options.expand_tabs = true;
-                        unimplemented(&program, "--expand-tabs", &mut err);
+                        unimplemented(&catalog, &program, "--expand-tabs", &mut err);
                     }
                     b'v' => options.verbose = true,
                     b'w' => options.ignore_all_space = true,
-                    b'x' => unimplemented(&program, "--exclude", &mut err),
-                    b'y' => unimplemented(&program, "--side-by-side", &mut err),
-                    10 => unimplemented(&program, "--gtype-group-format", &mut err),
-                    11 => unimplemented(&program, "--horizon-lines", &mut err),
-                    12 => unimplemented(&program, "--left-column", &mut err),
-                    13 => unimplemented(&program, "--line-format", &mut err),
-                    14 => unimplemented(&program, "--ltype-line-format", &mut err),
-                    15 => unimplemented(&program, "--suppress-common-lines", &mut err),
+                    b'x' => unimplemented(&catalog, &program, "--exclude", &mut err),
+                    b'y' => unimplemented(&catalog, &program, "--side-by-side", &mut err),
+                    10 => unimplemented(&catalog, &program, "--gtype-group-format", &mut err),
+                    11 => unimplemented(&catalog, &program, "--horizon-lines", &mut err),
+                    12 => unimplemented(&catalog, &program, "--left-column", &mut err),
+                    13 => unimplemented(&catalog, &program, "--line-format", &mut err),
+                    14 => unimplemented(&catalog, &program, "--ltype-line-format", &mut err),
+                    15 => unimplemented(&catalog, &program, "--suppress-common-lines", &mut err),
                     16 => {
-                        unimplemented(&program, "--tolerance", &mut err);
+                        unimplemented(&catalog, &program, "--tolerance", &mut err);
                         if let Some(arg) = arg_string(&matched) {
                             options.tolerance = atoi(&arg);
                         }
                     }
-                    _ => usage(&program, 2, &mut out, &mut err),
+                    _ => usage(&catalog, &program, 2, &mut out, &mut err),
                 }
             }
         }
@@ -570,8 +600,13 @@ fn main() -> ExitCode {
 
     let operands = parser.operands();
     if !options.relist_files && options.word_mode && operands.len() != 2 {
-        let _ = writeln!(err, "{}: word merging for two files only (so far)", program);
-        usage(&program, 2, &mut out, &mut err);
+        let message = catalog.t(
+            "mdiff.error.word-two-files",
+            "word merging for two files only (so far)",
+            &[],
+        );
+        let _ = writeln!(err, "{}: {}", program, message);
+        usage(&catalog, &program, 2, &mut out, &mut err);
     }
 
     if options.find_termcap < 0 {
@@ -594,7 +629,7 @@ fn main() -> ExitCode {
         stdin_read = true;
         match read_input("-", &stdin_data, &mut stdin_used) {
             Ok(source) => sources.push(source),
-            Err(error) => report_input_error(&program, error, &mut err),
+            Err(error) => report_input_error(&catalog, &program, error, &mut err),
         }
     } else {
         for operand in operands {
@@ -616,7 +651,7 @@ fn main() -> ExitCode {
             };
             match read_input(&name, data, &mut stdin_used) {
                 Ok(source) => sources.push(source),
-                Err(error) => report_input_error(&program, error, &mut err),
+                Err(error) => report_input_error(&catalog, &program, error, &mut err),
             }
         }
     }
@@ -649,11 +684,12 @@ fn main() -> ExitCode {
         || options.insert_start.is_some()
         || options.insert_stop.is_some()
     {
-        let _ = writeln!(
-            err,
-            "{}: options -123RSYZ meaningful only when two inputs",
-            program
+        let message = catalog.t(
+            "mdiff.error.two-inputs-options",
+            "options -123RSYZ meaningful only when two inputs",
+            &[],
         );
+        let _ = writeln!(err, "{}: {}", program, message);
     }
 
     let studied = study_all_inputs(sources, &study_options);
@@ -663,23 +699,39 @@ fn main() -> ExitCode {
     if options.verbose {
         for input in &inputs {
             let count = input.item_limit - input.first_item;
-            let _ = writeln!(
-                err,
-                "Reading {}, {} item{}",
-                input.file_name,
-                count,
-                plural(count)
+            let message = catalog.tn(
+                "mdiff.stats.reading",
+                "Reading {$file}, {$count} item",
+                "Reading {$file}, {$count} items",
+                count as i64,
+                &[("file", Arg::Str(&input.file_name))],
             );
+            let _ = writeln!(err, "{}", message);
         }
         let items_count = items.len() - inputs.len() - 1;
-        let _ = writeln!(
-            err,
-            "Read summary: {} file{}, {} item{}",
-            inputs.len(),
-            plural(inputs.len()),
-            items_count,
-            plural(items_count)
+        let files = catalog.tn(
+            "mdiff.stats.file-count",
+            "{$count} file",
+            "{$count} files",
+            inputs.len() as i64,
+            &[],
         );
+        let items_text = catalog.tn(
+            "mdiff.stats.item-count",
+            "{$count} item",
+            "{$count} items",
+            items_count as i64,
+            &[],
+        );
+        let message = catalog.t(
+            "mdiff.stats.read-summary",
+            "Read summary: {$files}, {$items}",
+            &[
+                ("files", Arg::Str(&files)),
+                ("items", Arg::Str(&items_text)),
+            ],
+        );
+        let _ = writeln!(err, "{}", message);
     }
 
     let ranges: Vec<InputRange> = inputs
@@ -693,30 +745,66 @@ fn main() -> ExitCode {
     let clustering = prepare_clusters(&items, options.minimum_size, options.tolerance);
     let indirect = prepare_indirects(&clustering);
     if options.verbose {
-        let _ = writeln!(
-            err,
-            "Work summary: {} cluster{}, {} member{}",
-            clustering.clusters.len(),
-            plural(clustering.clusters.len()),
-            clustering.members.len(),
-            plural(clustering.members.len())
+        let clusters = catalog.tn(
+            "mdiff.stats.cluster-count",
+            "{$count} cluster",
+            "{$count} clusters",
+            clustering.clusters.len() as i64,
+            &[],
         );
+        let members = catalog.tn(
+            "mdiff.stats.member-count",
+            "{$count} member",
+            "{$count} members",
+            clustering.members.len() as i64,
+            &[],
+        );
+        let message = catalog.t(
+            "mdiff.stats.work-summary",
+            "Work summary: {$clusters}, {$members}",
+            &[
+                ("clusters", Arg::Str(&clusters)),
+                ("members", Arg::Str(&members)),
+            ],
+        );
+        let _ = writeln!(err, "{}", message);
     }
     let mergings = if options.relist_files {
         None
     } else {
         let mergings = prepare_mergings(&items, &clustering, &indirect, &ranges);
         if options.verbose {
-            let _ = writeln!(
-                err,
-                "Work summary: {} cluster{}, {} member{}, {} overlap{}",
-                clustering.clusters.len(),
-                plural(clustering.clusters.len()),
-                clustering.members.len(),
-                plural(clustering.members.len()),
-                mergings.overlaps,
-                plural(mergings.overlaps)
+            let clusters = catalog.tn(
+                "mdiff.stats.cluster-count",
+                "{$count} cluster",
+                "{$count} clusters",
+                clustering.clusters.len() as i64,
+                &[],
             );
+            let members = catalog.tn(
+                "mdiff.stats.member-count",
+                "{$count} member",
+                "{$count} members",
+                clustering.members.len() as i64,
+                &[],
+            );
+            let overlaps = catalog.tn(
+                "mdiff.stats.overlap-count",
+                "{$count} overlap",
+                "{$count} overlaps",
+                mergings.overlaps as i64,
+                &[],
+            );
+            let message = catalog.t(
+                "mdiff.stats.work-summary-overlaps",
+                "Work summary: {$clusters}, {$members}, {$overlaps}",
+                &[
+                    ("clusters", Arg::Str(&clusters)),
+                    ("members", Arg::Str(&members)),
+                    ("overlaps", Arg::Str(&overlaps)),
+                ],
+            );
+            let _ = writeln!(err, "{}", message);
         }
         Some(mergings)
     };
@@ -804,10 +892,25 @@ fn main() -> ExitCode {
     }
 }
 
-fn report_input_error(program: &str, error: InputError, err: &mut impl Write) -> ! {
+fn report_input_error(
+    catalog: &Catalog,
+    program: &str,
+    error: InputError,
+    err: &mut impl Write,
+) -> ! {
     match error {
-        InputError::OnlyOneStdin => fatal(program, "only one file may be standard input", err),
-        InputError::DirectoryNotSupported => fatal(program, "directories not supported", err),
+        InputError::OnlyOneStdin => {
+            let message = catalog.t(
+                "mdiff.error.only-one-stdin",
+                "only one file may be standard input",
+                &[],
+            );
+            fatal(program, &message, err)
+        }
+        InputError::DirectoryNotSupported => {
+            let message = catalog.t("mdiff.error.directories", "directories not supported", &[]);
+            fatal(program, &message, err)
+        }
         InputError::Io { file_name, source } => fatal(
             program,
             &format!("{}: {}", file_name, io_error_text(&source)),

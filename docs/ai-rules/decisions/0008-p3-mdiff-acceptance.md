@@ -37,7 +37,7 @@ P3 的目标是移植 mdiff：读入多个文件、计算词或行的校验和�
 5. -I/-O 正则未实现：打印 UNIMPLEMENTED 提示；属 P3.4 计划。
 6. -l 与 -G 组合时 C 为每文件启动一次 pr（带 -h 文件名），Rust 只启动一次 pr。
 7. 上游缺陷照搬：long --show-links 映射到短选项 'R'（不生效）、long --word-mode 要求参数。
-8. mdiff 尚未接入 i18n，英文文案以码内常量兜底，P4 迁移。
+8. mdiff 的 i18n：P4 已接入 .ftl，en 与 zh_CN 覆盖全部 mdiff 键；fr 尚未提供 mdiff 键（缺键时回退英文并告警）；io::Error 的 strerror 文本仍为英文。
 9. 信号与 pager 偏差沿用 ADR-0006。
 
 ## 备选方案
@@ -50,4 +50,5 @@ P3 的目标是移植 mdiff：读入多个文件、计算词或行的校验和�
 
 - P3 判据满足：单元测试、集成测试、golden 与真实 mdiff 的 wdiff2 端到端全绿。
 - 验收（2026-12-14）：cargo build --release、cargo test、cargo fmt --check、cargo clippy --all-targets -- -D warnings 全部通过。
-- 下一步 P4：locales 分发、安装路径、手册与打包验证；并补齐 -0 调试输出、-I/-O 正则、i18n 与 pager 的 -G 分支。
+- P4 已开始：mdiff 文案接入 .ftl（locales/en 与 zh_CN），新增 tests/mdiff_locales.rs 4 个用例（中文帮助、错误、统计与英文回退）。
+- 下一步 P4：locales 分发、安装路径、手册与打包验证；补齐 fr 的 mdiff 翻译、-0 调试输出、-I/-O 正则与 pager 的 -G 分支。
