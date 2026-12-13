@@ -1,6 +1,6 @@
 # 0007 P3 mdiff 实施计划
 
-- 状态：Proposed
+- 状态：Accepted
 - 日期：2026-12-13
 - 关联：AGENTS.md 阶段顺序、02-tech-stack.md、ADR-0002、ADR-0003、ADR-0006
 
@@ -55,7 +55,13 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
 6. **mergings**：prepare_mergings 按 group/cross 合并成员，处理重叠（active_elsewhere）与相同起点，生成 merging_array，供 relist_* 输出。
 7. 上述每步都受 debugging（-0）输出约束；实现后用 oracle 的 -0 cluster/member/merging 明细逐项对拍。
 
-尚未实现的部分不在本轮提交任何半成品；下一轮以 prepare_clusters 为起点。
+### P3.2 实施结果
+
+- 已实现（按提交顺序）：compare_checksum_runs、identical_size、item_distance、prepare_clusters、real_member_size、prepare_indirects、active_elsewhere、prepare_mergings。
+- prepare_mergings 返回 Mergings { mergings, indirects, overlaps }：去重叠后的间接成员顺序、merging 序列（group/cross/input/member）与重叠计数；对应 C 的 merging_array 与压缩后的 indirect_array。输入文件以 InputRange（first_item/item_limit）表示，对应 C 的 struct input 中与合并相关的字段。
+- 对拍：以 out-of-tree 构建的 C 版 mdiff 的 -0 merging 明细（"<组号>" 与 "[成员]X/-/+" 行）为基线；另用临时工具（打印 Rust 侧 merging 序列的临时二进制与随机样例驱动脚本，均不提交）对 800 个随机行/词模式样例逐项比较 member_number、cross_flag、input_number、group_flag，全部一致。随机样例中出现 155 个 cross 与 182 个重叠，覆盖这两条路径。
+- 单元测试新增 4 个（3 个 oracle 转录样例——普通组、交叉成员、重叠裁剪——加 active_elsewhere），当前单元测试 94 个。
+- 尚未实现的部分不在本轮提交任何半成品；下一步进入 relist_* 输出层。
 
 ## 规范修正
 

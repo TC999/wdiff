@@ -458,6 +458,234 @@ pub fn prepare_indirects(clustering: &Clustering) -> Vec<usize> {
     order
 }
 
+/// 一个输入文件在 item 序列中的区间：`[first_item, item_limit)`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputRange {
+    pub first_item: usize,
+    pub item_limit: usize,
+}
+
+/// 一个 merging：对应 C 的 struct merging。
+///
+/// `group_flag` 标记 merging 组的起点；`cross_flag` 标记因交叉匹配而被
+/// 单独列出的成员。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Merging {
+    pub group_flag: bool,
+    pub cross_flag: bool,
+    pub input_number: usize,
+    pub member_number: usize,
+}
+
+/// prepare_mergings 的结果。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mergings {
+    pub mergings: Vec<Merging>,
+    /// 去掉重叠成员后的间接成员顺序（对应 C 压缩后的 indirect_array）。
+    pub indirects: Vec<usize>,
+    /// 被丢弃的重叠成员数（对应 C 的 members - indirects）。
+    pub overlaps: usize,
+}
+
+/// 某簇在 member_array 中的成员区间终点。
+fn cluster_member_limit(clustering: &Clustering, cluster: usize) -> usize {
+    clustering
+        .clusters
+        .get(cluster + 1)
+        .map_or(clustering.members.len(), |next| next.first_member)
+}
+
+/// 检查成员在 input 之外的文件中是否仍然活跃；对应 C 的 active_elsewhere。
+///
+/// 只要同一簇的任一成员不完全落在 input 区间内，就视为在其他文件中活跃。
+pub fn active_elsewhere(
+    items: &[Item],
+    clustering: &Clustering,
+    member_index: usize,
+    input: InputRange,
+) -> bool {
+    let member = clustering.members[member_index];
+    let first = clustering.clusters[member.cluster].first_member;
+    let limit = cluster_member_limit(clustering, member.cluster);
+    (first..limit).any(|index| {
+        let other = clustering.members[index];
+        other.first_item < input.first_item
+            || other.first_item + real_member_size(items, clustering, index) > input.item_limit
+    })
+}
+
+/// 生成 merging 序列；对应 C 的 prepare_mergings。
+///
+/// `indirect` 是 prepare_indirects 的结果，`inputs` 按命令行文件顺序给出
+/// 每个文件在 item 序列中的区间。返回的 mergings 与 C 的 merging_array
+/// 逐项对应；重叠成员被丢弃，其数量记入 `overlaps`。
+pub fn prepare_mergings(
+    items: &[Item],
+    clustering: &Clustering,
+    indirect: &[usize],
+    inputs: &[InputRange],
+) -> Mergings {
+    let members = &clustering.members;
+    let mut invalid = vec![false; members.len()];
+    let mut indirects: Vec<usize> = Vec::with_capacity(indirect.len());
+
+    // 去掉重叠成员：只保留不覆盖下一个成员起点的成员。
+    if !indirect.is_empty() {
+        for counter in 0..indirect.len() - 1 {
+            let index = indirect[counter];
+            let end = members[index].first_item + real_member_size(items, clustering, index);
+            if end <= members[indirect[counter + 1]].first_item {
+                indirects.push(index);
+            } else {
+                invalid[index] = true;
+            }
+        }
+        indirects.push(indirect[indirect.len() - 1]);
+    }
+    let overlaps = indirect.len() - indirects.len();
+
+    struct InputScan {
+        item: usize,
+        item_limit: usize,
+        cursor: usize,
+        cursor_limit: usize,
+    }
+
+    // 按输入文件切分 indirect 序列，并初始化扫描游标。
+    let mut scans: Vec<InputScan> = Vec::with_capacity(inputs.len());
+    let mut cursor = 0usize;
+    for input in inputs {
+        scans.push(InputScan {
+            item: input.first_item,
+            item_limit: input.item_limit,
+            cursor,
+            cursor_limit: cursor,
+        });
+        while cursor < indirects.len() && members[indirects[cursor]].first_item < input.item_limit {
+            cursor += 1;
+        }
+        scans.last_mut().unwrap().cursor_limit = cursor;
+    }
+
+    let mut mergings: Vec<Merging> = Vec::with_capacity(indirects.len());
+
+    loop {
+        // 在所有输入的当前候选簇中选出到达成本最低的一个。
+        let mut best_cluster: Option<usize> = None;
+        let mut best_cost = 0usize;
+        for input0 in 0..scans.len() {
+            if scans[input0].cursor >= scans[input0].cursor_limit {
+                continue;
+            }
+            let cluster = members[indirects[scans[input0].cursor]].cluster;
+
+            // 同一簇只评估一次。
+            let mut evaluated = false;
+            for input in 0..input0 {
+                if scans[input].cursor < scans[input].cursor_limit
+                    && members[indirects[scans[input].cursor]].cluster == cluster
+                {
+                    evaluated = true;
+                    break;
+                }
+            }
+            if evaluated {
+                continue;
+            }
+
+            // 成本是需要列出的差异 item 总数：每个文件只计第一个尚未列出的成员。
+            let mut cost = 0usize;
+            let mut input = 0usize;
+            let mut member = clustering.clusters[cluster].first_member;
+            let member_limit = cluster_member_limit(clustering, cluster);
+            while member < member_limit {
+                if invalid[member] {
+                    member += 1;
+                    continue;
+                }
+                while members[member].first_item >= scans[input].item_limit {
+                    input += 1;
+                }
+                if members[member].first_item < scans[input].item {
+                    member += 1;
+                    continue;
+                }
+                cost += members[member].first_item - scans[input].item;
+                member += 1;
+                while member < member_limit && members[member].first_item < scans[input].item_limit
+                {
+                    member += 1;
+                }
+            }
+
+            if best_cluster.is_none() || cost < best_cost {
+                best_cluster = Some(cluster);
+                best_cost = cost;
+            }
+        }
+
+        let Some(best_cluster) = best_cluster else {
+            break;
+        };
+
+        // 保存选中的 merging，同时把各输入游标推进到簇成员之后。
+        let mut input = 0usize;
+        let mut group_flag = true;
+        let mut member = clustering.clusters[best_cluster].first_member;
+        let member_limit = cluster_member_limit(clustering, best_cluster);
+        while member < member_limit {
+            if invalid[member] {
+                member += 1;
+                continue;
+            }
+            while members[member].first_item >= scans[input].item_limit {
+                input += 1;
+            }
+            if members[member].first_item < scans[input].item {
+                member += 1;
+                continue;
+            }
+
+            // 先把这个文件中排在前面的成员作为交叉 merging 列出。
+            assert!(scans[input].cursor < scans[input].cursor_limit);
+            while indirects[scans[input].cursor] != member {
+                mergings.push(Merging {
+                    group_flag,
+                    cross_flag: true,
+                    input_number: input,
+                    member_number: indirects[scans[input].cursor],
+                });
+                group_flag = false;
+                scans[input].cursor += 1;
+            }
+
+            mergings.push(Merging {
+                group_flag,
+                cross_flag: false,
+                input_number: input,
+                member_number: member,
+            });
+            group_flag = false;
+            scans[input].item =
+                members[member].first_item + real_member_size(items, clustering, member);
+            scans[input].cursor += 1;
+
+            member += 1;
+            while member < member_limit && members[member].first_item < scans[input].item_limit {
+                member += 1;
+            }
+        }
+    }
+
+    debug_assert_eq!(mergings.len(), indirects.len());
+
+    Mergings {
+        mergings,
+        indirects,
+        overlaps,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -755,5 +983,202 @@ mod tests {
         assert_eq!(item_distance(&items, 0, 6, 10), 2);
         assert_eq!(item_distance(&items, 0, 6, 2), -1);
         assert_eq!(item_distance(&items, 1, 5, 10), 2);
+    }
+
+    fn study_inputs(files: &[&[u8]], options: &StudyOptions) -> (Vec<Item>, Vec<InputRange>) {
+        let mut items = vec![Item::sentinel()];
+        let mut inputs = Vec::new();
+        for content in files {
+            let first_item = items.len();
+            items.extend(study_bytes(content, options));
+            let item_limit = items.len();
+            items.push(Item::sentinel());
+            inputs.push(InputRange {
+                first_item,
+                item_limit,
+            });
+        }
+        (items, inputs)
+    }
+
+    fn mergings_for(files: &[&[u8]], options: &StudyOptions) -> (Clustering, Mergings) {
+        let (items, inputs) = study_inputs(files, options);
+        let clustering = prepare_clusters(&items, 1, 0);
+        let indirects = prepare_indirects(&clustering);
+        let mergings = prepare_mergings(&items, &clustering, &indirects, &inputs);
+        (clustering, mergings)
+    }
+
+    #[test]
+    fn prepare_mergings_matches_oracle_word_mode() {
+        // oracle: mdiff -0 -W hello-world.txt hello-there.txt
+        //   <0>	[0] -1	[1] +1
+        //   <2>	[2] -3	[3] +3
+        let options = StudyOptions {
+            word_mode: true,
+            ..StudyOptions::default()
+        };
+        let (clustering, result) = mergings_for(
+            &[b"hello world\nsecond line\n", b"hello there\nsecond line\n"],
+            &options,
+        );
+        assert_eq!(clustering.members.len(), 4);
+        assert_eq!(result.overlaps, 0);
+        assert_eq!(result.indirects, vec![0, 2, 1, 3]);
+        assert_eq!(
+            result.mergings,
+            vec![
+                Merging {
+                    group_flag: true,
+                    cross_flag: false,
+                    input_number: 0,
+                    member_number: 0,
+                },
+                Merging {
+                    group_flag: false,
+                    cross_flag: false,
+                    input_number: 1,
+                    member_number: 1,
+                },
+                Merging {
+                    group_flag: true,
+                    cross_flag: false,
+                    input_number: 0,
+                    member_number: 2,
+                },
+                Merging {
+                    group_flag: false,
+                    cross_flag: false,
+                    input_number: 1,
+                    member_number: 3,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn prepare_mergings_marks_cross_member() {
+        // oracle: mdiff -0 p-q.txt q-p.txt
+        //   <0>	[0] -1	[3]X+1	[1] +2
+        //   <3>	[2] -2
+        let options = StudyOptions::default();
+        let (_clustering, result) = mergings_for(&[b"p\nq\n", b"q\np\n"], &options);
+        assert_eq!(
+            result.mergings,
+            vec![
+                Merging {
+                    group_flag: true,
+                    cross_flag: false,
+                    input_number: 0,
+                    member_number: 0,
+                },
+                Merging {
+                    group_flag: false,
+                    cross_flag: true,
+                    input_number: 1,
+                    member_number: 3,
+                },
+                Merging {
+                    group_flag: false,
+                    cross_flag: false,
+                    input_number: 1,
+                    member_number: 1,
+                },
+                Merging {
+                    group_flag: true,
+                    cross_flag: false,
+                    input_number: 0,
+                    member_number: 2,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn prepare_mergings_drops_overlapping_members() {
+        // oracle: mdiff -0 -W aaa.txt aa.txt
+        //   <0>	[2] -1	[5] +1
+        //   <2>	[3] -2	[6] +2
+        //   <4>	[4] -3
+        let options = StudyOptions {
+            word_mode: true,
+            ..StudyOptions::default()
+        };
+        let (_clustering, result) = mergings_for(&[b"a a a\n", b"a a\n"], &options);
+        assert_eq!(result.indirects, vec![2, 3, 4, 5, 6]);
+        assert_eq!(result.overlaps, 2);
+        assert_eq!(
+            result.mergings,
+            vec![
+                Merging {
+                    group_flag: true,
+                    cross_flag: false,
+                    input_number: 0,
+                    member_number: 2,
+                },
+                Merging {
+                    group_flag: false,
+                    cross_flag: false,
+                    input_number: 1,
+                    member_number: 5,
+                },
+                Merging {
+                    group_flag: true,
+                    cross_flag: false,
+                    input_number: 0,
+                    member_number: 3,
+                },
+                Merging {
+                    group_flag: false,
+                    cross_flag: false,
+                    input_number: 1,
+                    member_number: 6,
+                },
+                Merging {
+                    group_flag: true,
+                    cross_flag: false,
+                    input_number: 0,
+                    member_number: 4,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn active_elsewhere_checks_the_whole_cluster() {
+        let items = vec![
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            Item::sentinel(),
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            Item::sentinel(),
+        ];
+        let clustering = Clustering {
+            clusters: vec![Cluster {
+                first_member: 0,
+                item_count: 1,
+            }],
+            members: vec![
+                Member {
+                    cluster: 0,
+                    first_item: 1,
+                },
+                Member {
+                    cluster: 0,
+                    first_item: 4,
+                },
+            ],
+        };
+        let left = InputRange {
+            first_item: 1,
+            item_limit: 2,
+        };
+        let right = InputRange {
+            first_item: 4,
+            item_limit: 5,
+        };
+        assert!(active_elsewhere(&items, &clustering, 0, left));
+        assert!(active_elsewhere(&items, &clustering, 1, right));
     }
 }
