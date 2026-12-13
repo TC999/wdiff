@@ -90,7 +90,11 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
 - 照搬的上游缺陷：long --show-links 映射到短选项 'R'（实际设置 insert_stop，不启用链接）；long --word-mode 要求参数。
 - 尚未实现：-0 的调试明细（仅按 C 选择输出流）、-l/-A 的 pager、-I/-O 的正则、-S 等 UNIMPLEMENTED 选项的完整语义。
 - 集成测试 tests/mdiff.rs 9 个。
-- 下一步：实现 pager 与 -0 调试输出，或开始 P3.5 验收（wdiff2 切换到真实 mdiff）。
+- pager 已实现：Output 枚举（stdout/stderr/WriterPipe），-l 通过 pr -f 分页，-A 在 stdout 为终端时启动 WDIFF_PAGER/PAGER 并按 C 设置 LESS，结束时关闭管道并 wait。对应 mdiff.c 的 launch_output_program/complete_output_program（2718–2810）。
+- 与 C 的差异：-l 与 -G 组合时 C 为每个文件启动一次 pr（带 -h 文件名），Rust 暂时对所有模式只启动一次 pr；-0 的调试明细仍未实现（仅按 C 把输出流切到 stderr）。
+- -l 输出与 oracle 逐字节一致（pr 页头含同一时间戳）。
+- CLI 随机对拍累计 570 轮通过。
+- 下一步：实现 -0 调试输出，或进入 P3.5（wdiff2 切换真实 mdiff、mdiff golden 与验收 ADR）。
 
 ## 规范修正
 

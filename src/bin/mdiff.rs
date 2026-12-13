@@ -3,7 +3,7 @@
 //! 选项语义逐条对应 upstream/wdiff-1.2.3/src/mdiff.c 的 main（4010–4418）；
 //! 尚未实现的选项按 C 的 UNIMPLEMENTED 打印提示后继续。
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, IsTerminal, Read, Write};
 use std::process::ExitCode;
 
@@ -16,6 +16,7 @@ use wdiff::mdiff::output::{
 use wdiff::mdiff::{
     prepare_clusters, prepare_indirects, prepare_mergings, InputRange, StudyOptions,
 };
+use wdiff::pipe::WriterPipe;
 
 /// 对应 C 的 OPTION_STRING。
 const OPTSTRING: &str = "0123ABC::D:F:GHI:J:KL:NO:PQ:RS:TU::VWX:Y:Z:abc::dehijklmnopqrs:tu::vw:xyz";
@@ -167,6 +168,73 @@ impl Options {
             paginate: false,
             tolerance: 0,
         }
+    }
+}
+
+/// 输出目标；对应 C 的 output_file 与 writepipe 分支。
+enum Output {
+    Stdout(io::Stdout),
+    Stderr(io::Stderr),
+    Pager(WriterPipe),
+}
+
+impl Write for Output {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        match self {
+            Output::Stdout(out) => out.write(buffer),
+            Output::Stderr(err) => err.write(buffer),
+            Output::Pager(pipe) => pipe.stdin().write(buffer),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Output::Stdout(out) => out.flush(),
+            Output::Stderr(err) => err.flush(),
+            Output::Pager(pipe) => pipe.stdin().flush(),
+        }
+    }
+}
+
+/// 启动分页器或选择输出流；对应 C 的 launch_output_program。
+///
+/// -l 使用 pr；-A 在 stdout 为终端时使用 WDIFF_PAGER/PAGER。
+/// -G 的每文件 pr（-h 文件名）尚未实现，这里对所有模式使用一次 pr。
+fn launch_output_program(options: &Options, program: &str, err: &mut impl Write) -> Output {
+    if options.paginate {
+        let args = [OsString::from("-f")];
+        match wdiff::pipe::spawn_writer(OsStr::new("pr"), &args) {
+            Ok(writer) => return Output::Pager(writer),
+            Err(error) => fatal(program, &format!("pr: {}", io_error_text(&error)), err),
+        }
+    }
+
+    let pager = if options.autopager && io::stdout().is_terminal() {
+        std::env::var_os("WDIFF_PAGER").or_else(|| std::env::var_os("PAGER"))
+    } else {
+        None
+    };
+    if let Some(pager) = pager.filter(|value| !value.is_empty()) {
+        if std::env::var_os("LESS").is_none() {
+            std::env::set_var("LESS", "-X -R");
+        } else {
+            let existing = std::env::var("LESS").unwrap_or_default();
+            std::env::set_var("LESS", format!("-X -R {}", existing));
+        }
+        match wdiff::pipe::spawn_writer(&pager, &[]) {
+            Ok(writer) => return Output::Pager(writer),
+            Err(error) => fatal(
+                program,
+                &format!("{}: {}", pager.to_string_lossy(), io_error_text(&error)),
+                err,
+            ),
+        }
+    }
+
+    if options.debugging {
+        Output::Stderr(io::stderr())
+    } else {
+        Output::Stdout(io::stdout())
     }
 }
 
@@ -675,13 +743,9 @@ fn main() -> ExitCode {
         input.emphasis = emphasis;
     }
 
-    let writer: Box<dyn Write> = if options.debugging {
-        Box::new(io::stderr())
-    } else {
-        Box::new(io::stdout())
-    };
+    let output = launch_output_program(&options, &program, &mut err);
     let mut state = OutputState::new(
-        writer,
+        output,
         OutputOptions {
             overstrike: options.overstrike,
             overstrike_for_less: options.overstrike_for_less,
@@ -730,6 +794,9 @@ fn main() -> ExitCode {
     }
 
     let _ = state.out.flush();
+    if let Output::Pager(pipe) = &mut state.out {
+        let _ = pipe.wait();
+    }
     if difference {
         ExitCode::from(1)
     } else {
