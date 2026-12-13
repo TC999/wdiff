@@ -78,7 +78,11 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
 - relist_merged_lines（-C/-U）已实现：包含 get_reference、explain_group 与逐组输出；对应 mdiff.c 1983–2010 与 3428–3526。C 版接收 unified/crossed 参数但未使用，-C 与 -U 输出相同，Rust 不保留未使用参数。
 - 对拍：行模式 400 个随机样例（两文件与三文件，-C 与 -U 随机）与 oracle 逐字节比较；除 Filler 边距的未初始化字节外一致。
 - output 模块测试 21 个；单元测试总数 116。
-- 下一步实现 relist_annotated_files 与 mdiff 的 CLI/输入接入。
+- relist_annotated_files（-G）已实现：@@@ 文件头与 \f 分隔、active 数组与列位置、成员开始/结束标记（.-、.->、`-、`->，词模式为 [A 链接）、跨文件并发成员与 active_elsewhere 的 BOLD 状态；对应 mdiff.c 3065–3425。分页器分支（paginate）留给后续 pager 支持。
+- 注意 -G 的 minimum_size 默认值不同：行模式 5、词模式 10（mdiff.c 4332），由调用方传入。
+- 对拍：600 个随机样例（行/词模式、两/三文件、-V/-T 随机）与 oracle 逐字节一致（该模式不触发 Filler 未初始化字节）。
+- output 模块测试 24 个；单元测试总数 119。
+- 下一步把 mdiff 接到真实 CLI（选项解析、输入读取、错误处理、pager、退出码）。
 
 ## 规范修正
 

@@ -13,7 +13,7 @@ use std::io::{self, Write};
 
 use crate::emphasis::{TERM_DELETE_END, TERM_DELETE_START, TERM_INSERT_END, TERM_INSERT_START};
 
-use super::{is_space, real_member_size, Clustering, Item, Merging};
+use super::{is_space, real_member_size, Clustering, Item, ItemType, Merging};
 
 /// 强调状态；对应 C 的 enum emphasis。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -758,6 +758,313 @@ fn explain_group<W: Write>(
     out.out.write_all(b"\n")
 }
 
+/// 正在并发列出的成员；对应 C 的 struct active。
+struct Active {
+    member: Option<usize>,
+    remaining: i32,
+}
+
+/// 逐文件标注输出（-G）；对应 C 的 relist_annotated_files。
+///
+/// 不使用分页器（C 的 paginate 分支留给 pager 支持）；show_links 对应 -V。
+/// indirect 为 prepare_indirects 的完整结果（-G 不执行 prepare_mergings）。
+pub fn relist_annotated_files<W: Write>(
+    out: &mut OutputState<W>,
+    items: &[Item],
+    clustering: &Clustering,
+    indirect: &[usize],
+    inputs: &mut [InputBuffer],
+    show_links: bool,
+) -> io::Result<()> {
+    let margin_mode = if show_links {
+        MarginMode::Location
+    } else {
+        MarginMode::Empty
+    };
+    let mut cursor: Option<usize> = if indirect.is_empty() { None } else { Some(0) };
+    let mut actives: Vec<Active> = Vec::new();
+    let mut other_count = 0usize;
+
+    for input_index in 0..inputs.len() {
+        if input_index > 0 {
+            out.out.write_all(b"\x0c\n")?;
+        }
+        out.out.write_all(b"@@@ ")?;
+        out.out
+            .write_all(inputs[input_index].file_name.as_bytes())?;
+        out.out.write_all(b"\n")?;
+
+        inputs[input_index].rewind();
+        if out.word_mode && inputs[input_index].item < inputs[input_index].item_limit {
+            out.make_margin(&inputs[input_index].margin_input(), margin_mode)?;
+            inputs[input_index].input_line();
+        }
+
+        while inputs[input_index].item < inputs[input_index].item_limit {
+            if out.word_mode {
+                inputs[input_index].copy_whitespace(out, margin_mode)?;
+            }
+            let item_index = inputs[input_index].item;
+
+            // 检查是否有成员在这里开始。
+            while let Some(cursor_index) = cursor {
+                let member_index = indirect[cursor_index];
+                let member = clustering.members[member_index];
+                if member.first_item != inputs[input_index].item {
+                    break;
+                }
+                let cluster = member.cluster;
+                let first_member = clustering.clusters[cluster].first_member;
+                let member_count = super::cluster_member_limit(clustering, cluster) - first_member;
+                let ordinal = member_index.checked_sub(first_member + 1);
+
+                // 找一个空闲的 active 槽，或追加一个。
+                let active_index = if actives.is_empty() {
+                    actives.push(Active {
+                        member: None,
+                        remaining: 0,
+                    });
+                    actives.len() - 1
+                } else {
+                    let mut candidate = actives.len();
+                    for (counter, active) in actives.iter().enumerate() {
+                        if active.member.is_none() {
+                            candidate = counter;
+                        }
+                    }
+                    if !out.word_mode {
+                        for active in actives.iter().take(candidate) {
+                            out.out
+                                .write_all(if active.member.is_some() { b"|" } else { b" " })?;
+                        }
+                    }
+                    if candidate == actives.len() {
+                        actives.push(Active {
+                            member: None,
+                            remaining: 0,
+                        });
+                        actives.len() - 1
+                    } else {
+                        candidate
+                    }
+                };
+                actives[active_index].member = Some(member_index);
+                actives[active_index].remaining = clustering.clusters[cluster].item_count;
+
+                // 指向前一个同簇成员。
+                if let Some(previous) = ordinal {
+                    let (reference_input, reference_number) = get_reference(
+                        inputs,
+                        clustering.members[first_member + previous].first_item,
+                    );
+                    if out.word_mode {
+                        if show_links {
+                            let mut buffer = Vec::new();
+                            buffer.extend_from_slice(b"[");
+                            buffer.push(b'A' + active_index as u8);
+                            buffer.extend_from_slice(&inputs[reference_input].nick_name);
+                            buffer.extend_from_slice(reference_number.to_string().as_bytes());
+                            out.push_emphasis(Emphasis::Underlined)?;
+                            out.output_characters(&buffer, false)?;
+                            out.pop_emphasis()?;
+                            out.out.write_all(b" ")?;
+                        }
+                    } else {
+                        write!(out.out, ".-> [{}/{}] ", previous + 1, member_count)?;
+                        let mut buffer = Vec::new();
+                        buffer.extend_from_slice(&inputs[reference_input].nick_name);
+                        buffer.extend_from_slice(reference_number.to_string().as_bytes());
+                        out.push_emphasis(Emphasis::Underlined)?;
+                        out.output_characters(&buffer, false)?;
+                        out.pop_emphasis()?;
+                        if reference_input != input_index {
+                            write!(out.out, " ({})", inputs[reference_input].file_name)?;
+                        }
+                        out.out.write_all(b"\n")?;
+                    }
+                } else if out.word_mode {
+                    if show_links {
+                        let mut buffer = Vec::new();
+                        buffer.extend_from_slice(b"[");
+                        buffer.push(b'A' + active_index as u8);
+                        out.push_emphasis(Emphasis::Underlined)?;
+                        out.output_characters(&buffer, false)?;
+                        out.pop_emphasis()?;
+                        out.out.write_all(b" ")?;
+                    }
+                } else {
+                    out.out.write_all(b".-\n")?;
+                }
+
+                // 出现在其他文件中的文本加粗。
+                if super::active_elsewhere(
+                    items,
+                    clustering,
+                    member_index,
+                    super::InputRange {
+                        first_item: inputs[input_index].first_item,
+                        item_limit: inputs[input_index].item_limit,
+                    },
+                ) {
+                    if other_count == 0 {
+                        out.set_emphasis(Emphasis::Bold)?;
+                    }
+                    other_count += 1;
+                }
+
+                // 前进到下一个成员。
+                cursor = if cursor_index + 1 < indirect.len() {
+                    Some(cursor_index + 1)
+                } else {
+                    None
+                };
+            }
+
+            // 列出该项本身。
+            if out.word_mode {
+                inputs[input_index].copy_word_item(out)?;
+            } else {
+                for active in actives.iter() {
+                    out.out
+                        .write_all(if active.member.is_some() { b"|" } else { b" " })?;
+                }
+
+                let mut counter = actives.len();
+                if counter < 7 {
+                    let mut buffer = Vec::new();
+                    buffer.extend_from_slice(&inputs[input_index].nick_name);
+                    buffer.extend_from_slice(
+                        (inputs[input_index].item - inputs[input_index].first_item + 1)
+                            .to_string()
+                            .as_bytes(),
+                    );
+                    counter += buffer.len();
+                    while counter < 7 {
+                        out.out.write_all(b" ")?;
+                        counter += 1;
+                    }
+                    out.push_emphasis(Emphasis::Underlined)?;
+                    out.output_characters(&buffer[counter - 7..], false)?;
+                    out.pop_emphasis()?;
+                }
+
+                out.out
+                    .write_all(if out.initial_tab { b"\t" } else { b" " })?;
+                inputs[input_index].copy_line_item(out, MarginMode::Empty)?;
+            }
+
+            // 检查是否有成员在这里结束。
+            if actives.is_empty() {
+                continue;
+            }
+            let mut active_index = actives.len();
+            while active_index > 0 {
+                active_index -= 1;
+                if items[item_index].ty != ItemType::Normal {
+                    continue;
+                }
+                actives[active_index].remaining -= 1;
+                if actives[active_index].remaining != 0 {
+                    continue;
+                }
+
+                let Some(active_member) = actives[active_index].member else {
+                    continue;
+                };
+                let member = clustering.members[active_member];
+                let cluster = member.cluster;
+                let first_member = clustering.clusters[cluster].first_member;
+                let member_count = super::cluster_member_limit(clustering, cluster) - first_member;
+                let ordinal = active_member - first_member + 1;
+
+                // 非词模式先画出此槽之前的竖线。
+                if !out.word_mode {
+                    for active in actives.iter().take(active_index) {
+                        out.out
+                            .write_all(if active.member.is_some() { b"|" } else { b" " })?;
+                    }
+                }
+
+                if ordinal < member_count {
+                    let (reference_input, reference_number) = get_reference(
+                        inputs,
+                        clustering.members[first_member + ordinal].first_item,
+                    );
+                    if out.word_mode {
+                        if show_links {
+                            out.out.write_all(b" ")?;
+                            let mut buffer = Vec::new();
+                            buffer.extend_from_slice(&inputs[reference_input].nick_name);
+                            buffer.extend_from_slice(reference_number.to_string().as_bytes());
+                            buffer.push(b'A' + active_index as u8);
+                            buffer.extend_from_slice(b"]");
+                            out.push_emphasis(Emphasis::Underlined)?;
+                            out.output_characters(&buffer, false)?;
+                            out.pop_emphasis()?;
+                        }
+                    } else {
+                        write!(out.out, "\x60-> [{}/{}] ", ordinal + 1, member_count)?;
+                        let mut buffer = Vec::new();
+                        buffer.extend_from_slice(&inputs[reference_input].nick_name);
+                        buffer.extend_from_slice(reference_number.to_string().as_bytes());
+                        out.push_emphasis(Emphasis::Underlined)?;
+                        out.output_characters(&buffer, false)?;
+                        out.pop_emphasis()?;
+                        if reference_input != input_index {
+                            write!(out.out, " ({})", inputs[reference_input].file_name)?;
+                        }
+                        out.out.write_all(b"\n")?;
+                    }
+                } else if out.word_mode {
+                    if show_links {
+                        out.out.write_all(b" ")?;
+                        let mut buffer = Vec::new();
+                        buffer.push(b'A' + active_index as u8);
+                        buffer.extend_from_slice(b"]");
+                        out.push_emphasis(Emphasis::Underlined)?;
+                        out.output_characters(&buffer, false)?;
+                        out.pop_emphasis()?;
+                    }
+                } else {
+                    out.out.write_all(b"\x60-\n")?;
+                }
+
+                // 不再出现在其他文件中的文本恢复正常。
+                if super::active_elsewhere(
+                    items,
+                    clustering,
+                    active_member,
+                    super::InputRange {
+                        first_item: inputs[input_index].first_item,
+                        item_limit: inputs[input_index].item_limit,
+                    },
+                ) {
+                    other_count -= 1;
+                    if other_count == 0 {
+                        out.set_emphasis(Emphasis::Straight)?;
+                    }
+                }
+
+                // 尽可能收缩 active 数组。
+                actives[active_index].member = None;
+                if active_index + 1 == actives.len() {
+                    while let Some(last) = actives.last() {
+                        if last.member.is_some() {
+                            break;
+                        }
+                        actives.pop();
+                    }
+                }
+            }
+        }
+
+        debug_assert!(actives.is_empty());
+        debug_assert_eq!(other_count, 0);
+    }
+
+    Ok(())
+}
+
 /// 行模式的合并列表（-C/-U）；对应 C 的 relist_merged_lines。
 ///
 /// C 版接收 unified 与 crossed 参数但未使用，-C 与 -U 的输出相同；
@@ -1487,5 +1794,92 @@ file1.txt: 2 words  2 100% common  0 0% inserted  0 0% changed\n"
         assert!(out.starts_with(b"/ "));
         assert!(out.windows(2).any(|window| window == b"a1"));
         assert!(out.windows(2).any(|window| window == b"b1"));
+    }
+
+    fn run_annotated(files: &[(&str, &[u8])], word_mode: bool, show_links: bool) -> Vec<u8> {
+        let study = crate::mdiff::StudyOptions {
+            word_mode,
+            ..crate::mdiff::StudyOptions::default()
+        };
+        let mut items = vec![Item::sentinel()];
+        let mut buffers = Vec::new();
+        for (index, (name, content)) in files.iter().enumerate() {
+            let first_item = items.len();
+            items.extend(crate::mdiff::study_bytes(content, &study));
+            let item_limit = items.len();
+            items.push(Item::sentinel());
+            let mut buffer = InputBuffer::new(content.to_vec(), first_item);
+            buffer.item_limit = item_limit;
+            buffer.file_name = name.to_string();
+            buffer.nick_name = if files.len() == 2 {
+                if index == 0 {
+                    b"-".to_vec()
+                } else {
+                    b"+".to_vec()
+                }
+            } else {
+                vec![b'a' + index as u8]
+            };
+            buffers.push(buffer);
+        }
+        let minimum_size = if word_mode { 10 } else { 5 };
+        let clustering = crate::mdiff::prepare_clusters(&items, minimum_size, 0);
+        let indirect = crate::mdiff::prepare_indirects(&clustering);
+
+        let mut emphases = vec![InputEmphasis::default(); buffers.len()];
+        initialize_strings(&mut emphases, false, false);
+        for (buffer, emphasis) in buffers.iter_mut().zip(emphases) {
+            buffer.emphasis = emphasis;
+        }
+
+        let mut state = OutputState::new(
+            Vec::new(),
+            OutputOptions {
+                word_mode,
+                ..options()
+            },
+        );
+        relist_annotated_files(
+            &mut state,
+            &items,
+            &clustering,
+            &indirect,
+            &mut buffers,
+            show_links,
+        )
+        .unwrap();
+        state.out
+    }
+
+    #[test]
+    fn relist_annotated_files_marks_line_members() {
+        let content = b"one\ntwo\nthree\nfour\nfive\nsix\n";
+        let out = run_annotated(&[("g1.txt", content), ("g2.txt", content)], false, false);
+        assert_eq!(
+            out,
+            b"@@@ g1.txt\n.-\n|    -1 one\n|    -2 two\n|    -3 three\n|    -4 four\n|    -5 five\n|    -6 six\n\x60-> [2/2] +1 (g2.txt)\n\x0c\n@@@ g2.txt\n.-> [1/2] -1 (g1.txt)\n|    +1 one\n|    +2 two\n|    +3 three\n|    +4 four\n|    +5 five\n|    +6 six\n\x60-\n"
+        );
+    }
+
+    #[test]
+    fn relist_annotated_files_lists_words() {
+        let left = b"one two three four five six seven eight nine ten eleven\n";
+        let right = b"one two three four five six seven eight nine ten twelve\n";
+        let out = run_annotated(&[("v1.txt", left), ("v2.txt", right)], true, false);
+        assert_eq!(
+            out,
+            b"@@@ v1.txt\none two three four five six seven eight nine ten eleven\x0c\n@@@ v2.txt\none two three four five six seven eight nine ten twelve"
+        );
+    }
+
+    #[test]
+    fn relist_annotated_files_shows_word_links() {
+        let left = b"one two three four five six seven eight nine ten eleven\n";
+        let right = b"one two three four five six seven eight nine ten twelve\n";
+        let out = run_annotated(&[("v1.txt", left), ("v2.txt", right)], true, true);
+        assert_eq!(
+            out,
+            b"@@@ v1.txt\n-1 [A one two three four five six seven eight nine ten +1A] eleven\x0c\n@@@ v2.txt\n+1 [A-1 one two three four five six seven eight nine ten A] twelve"
+        );
     }
 }
