@@ -22,8 +22,17 @@
 
 ## 版本记录
 
-- 锁定版本：待 P0 回填（`regex = "=..."`）
+- 锁定版本：`regex = "=1.11.1"`（P3.4 实现时回填）。
 - 许可证：MIT / Apache-2.0 双许可，可在本项目（GPL-3.0-or-later）中链接使用；分发时保留其版权声明。
+
+## 实现记录（P3.4）
+
+- 使用 `regex::bytes::Regex`，仅在 `src/lib/mdiff.rs` 与 `mdiff` 的测试中调用；`wdiff`、`unify`、`wdiff2` 不使用其 API。
+- `-I PATTERN`：行首匹配（对应 C 的 `re_match` 从位置 0 尝试，不搜索）；行模式下被忽略的行记为 WHITE item，词模式下直接跳过；`input_character_helper` 跨行读取时同样跳过匹配行。`-v` 的 `Reading` 计数使用 C 的 `item_count` 语义（不含被忽略行）。
+- `-O PATTERN`：与 C 相同，仅编译校验正则后不使用，并打印 `ignoring option --compare-words (not implemented)`。
+- 正则语法错误：报错到 stderr 并以 2 退出；错误文本来自 `regex` crate（多行 parse error），与 POSIX `regcomp` 的英文不同，属本 ADR 允许的语法边界。
+- 对拍：`-I '^#'` 与 `-W/-C/-G/-v` 的 320 个随机样例与 C 版一致（除 Filler 未初始化字节）。
+- 链接说明：由于共享同一个 `lib`，`regex` 代码会随 `lib` 链接进其他二进制（不调用其 API）；若要严格隔离需拆分独立 crate，暂不处理。
 
 ## 备选方案
 

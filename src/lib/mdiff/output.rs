@@ -397,9 +397,13 @@ pub struct InputBuffer {
     pub item: usize,
     pub first_item: usize,
     pub item_limit: usize,
+    /// 有效 item 数（不含被 -I 忽略的行），对应 C 的 item_count。
+    pub reported_items: usize,
     pub file_name: String,
     pub nick_name: Vec<u8>,
     pub emphasis: InputEmphasis,
+    /// -I 的忽略正则；匹配行在跨行读取时跳过。
+    pub ignore: Vec<regex::bytes::Regex>,
 }
 
 impl InputBuffer {
@@ -412,9 +416,11 @@ impl InputBuffer {
             item: first_item,
             first_item,
             item_limit: first_item,
+            reported_items: 0,
             file_name: String::new(),
             nick_name: Vec::new(),
             emphasis: InputEmphasis::default(),
+            ignore: Vec::new(),
         }
     }
 
@@ -455,9 +461,17 @@ impl InputBuffer {
         self.line_limit = end;
     }
 
-    /// 读取下一行（没有忽略正则时的 input_character_helper）。
+    /// 读取下一行并跳过匹配忽略正则的行；对应 C 的 input_character_helper。
     fn input_character_helper(&mut self) {
-        self.input_line();
+        loop {
+            self.input_line();
+            if self.cursor.is_none() {
+                break;
+            }
+            if !super::line_matches_ignored(&self.ignore, self.line()) {
+                break;
+            }
+        }
     }
 
     /// 前进一个字符，行尾时读取下一行；对应 C 的 input_character。

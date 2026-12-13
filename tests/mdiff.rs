@@ -132,3 +132,60 @@ fn word_mode_requires_two_files() {
     assert!(text(&output.stderr).contains("word merging for two files only (so far)"));
     fs::remove_dir_all(&directory).ok();
 }
+
+#[test]
+fn ignore_matching_lines_skips_study_items() {
+    let directory = temp_dir("ignore");
+    let left = write_file(
+        &directory,
+        "left.txt",
+        b"# header\nalpha beta\n# note\ngamma\n",
+    );
+    let right = write_file(
+        &directory,
+        "right.txt",
+        b"# other\nalpha delta\n# note\ngamma\n",
+    );
+    let output = run(&[
+        "-v",
+        "-W",
+        "-I",
+        "^#",
+        left.to_str().unwrap(),
+        right.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("3 items"), "stderr: {stderr}");
+    fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn invalid_regex_is_fatal() {
+    let directory = temp_dir("bad-regex");
+    let left = write_file(&directory, "left.txt", b"alpha\n");
+    let right = write_file(&directory, "right.txt", b"beta\n");
+    let output = run(&["-I", "[", left.to_str().unwrap(), right.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("regex parse error"));
+    fs::remove_dir_all(&directory).ok();
+}
+
+#[test]
+fn item_regexp_is_compiled_but_unused() {
+    let directory = temp_dir("item-regexp");
+    let left = write_file(&directory, "left.txt", b"hello world\n");
+    let right = write_file(&directory, "right.txt", b"hello there\n");
+    let output = run(&[
+        "-O",
+        "alpha",
+        "-W",
+        left.to_str().unwrap(),
+        right.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(text(&output.stderr).contains("ignoring option --compare-words"));
+    let baseline = run(&["-W", left.to_str().unwrap(), right.to_str().unwrap()]);
+    assert_eq!(output.stdout, baseline.stdout);
+    fs::remove_dir_all(&directory).ok();
+}

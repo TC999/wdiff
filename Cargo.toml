@@ -26,3 +26,6 @@ path = "src/bin/unify.rs"
 [[bin]]
 name = "wdiff2"
 path = "src/bin/wdiff2.rs"
+
+[dependencies]
+regex = "=1.11.1"

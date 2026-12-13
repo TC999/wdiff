@@ -74,12 +74,48 @@ fn is_space(byte: u8) -> bool {
     matches!(byte, 0x20 | 0x09 | 0x0a | 0x0b | 0x0c | 0x0d)
 }
 
+/// 判断一行是否匹配任一忽略正则（行首匹配，对应 C 的 re_match）。
+pub(crate) fn line_matches_ignored(ignore: &[regex::bytes::Regex], line: &[u8]) -> bool {
+    ignore.iter().any(|pattern| {
+        pattern
+            .find(line)
+            .is_some_and(|matched| matched.start() == 0)
+    })
+}
+
 /// 读取一个文件的全部 item；调用方负责添加 sentinel。
 ///
 /// 行模式：每行一个 item；词模式：每行按 ASCII 空白拆词，每个词一个 item。
 pub fn study_bytes(content: &[u8], options: &StudyOptions) -> Vec<Item> {
+    study_bytes_counted(content, options, &[]).0
+}
+
+/// 与 study_bytes 相同，但忽略匹配任一正则的行（对应 C 的 -I）。
+///
+/// 行模式下被忽略的行记为 WHITE item；词模式下直接跳过。
+pub fn study_bytes_with_patterns(
+    content: &[u8],
+    options: &StudyOptions,
+    ignore: &[regex::bytes::Regex],
+) -> Vec<Item> {
+    study_bytes_counted(content, options, ignore).0
+}
+
+/// 读取 item 并同时返回有效 item 计数（不含被忽略的行，对应 C 的 item_count）。
+pub(crate) fn study_bytes_counted(
+    content: &[u8],
+    options: &StudyOptions,
+    ignore: &[regex::bytes::Regex],
+) -> (Vec<Item>, usize) {
     let mut items = Vec::new();
+    let mut count = 0usize;
     for line in content.split_inclusive(|byte| *byte == b'\n') {
+        if line_matches_ignored(ignore, line) {
+            if !options.word_mode {
+                items.push(Item::new(ItemType::White, 0));
+            }
+            continue;
+        }
         if options.word_mode {
             let mut cursor = 0usize;
             while cursor < line.len() {
@@ -93,6 +129,7 @@ pub fn study_bytes(content: &[u8], options: &StudyOptions) -> Vec<Item> {
                         cursor += 1;
                     }
                     items.push(Item::new(ItemType::Normal, checksum));
+                    count += 1;
                 }
             }
         } else {
@@ -113,9 +150,10 @@ pub fn study_bytes(content: &[u8], options: &StudyOptions) -> Vec<Item> {
                 ItemType::Normal
             };
             items.push(Item::new(ty, checksum));
+            count += 1;
         }
     }
-    items
+    (items, count)
 }
 
 fn line_checksum(line: &[u8], options: &StudyOptions) -> (u32, bool, bool) {
@@ -855,6 +893,32 @@ mod tests {
             compare_checksum_runs(&items, 1, 1),
             std::cmp::Ordering::Equal
         );
+    }
+
+    #[test]
+    fn study_ignores_matching_lines() {
+        let ignore = [regex::bytes::Regex::new("^#").unwrap()];
+        let words = StudyOptions {
+            word_mode: true,
+            ..StudyOptions::default()
+        };
+        let items = study_bytes_with_patterns(b"# c\nalpha\n", &words, &ignore);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].checksum, checksum(b"alpha"));
+
+        let lines = study_bytes_with_patterns(b"# c\nalpha\n", &StudyOptions::default(), &ignore);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].ty, ItemType::White);
+        assert_eq!(lines[1].ty, ItemType::Normal);
+    }
+
+    #[test]
+    fn study_ignore_regex_anchors_at_line_start() {
+        let ignore = [regex::bytes::Regex::new("^#").unwrap()];
+        let items = study_bytes_with_patterns(b"x # y\n# z\n", &StudyOptions::default(), &ignore);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].ty, ItemType::Normal);
+        assert_eq!(items[1].ty, ItemType::White);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::fs;
 use std::io;
 
 use super::output::InputBuffer;
-use super::{study_bytes, Item, StudyOptions};
+use super::{study_bytes_counted, Item, StudyOptions};
 
 /// 一个输入文件的名称与内容。
 #[derive(Debug)]
@@ -104,18 +104,30 @@ pub struct StudiedInputs {
 
 /// 计算全部输入的 item 并分配区间；对应 C 的 study_all_inputs。
 pub fn study_all_inputs(sources: Vec<InputSource>, options: &StudyOptions) -> StudiedInputs {
+    study_all_inputs_with_patterns(sources, options, &[])
+}
+
+/// 与 study_all_inputs 相同，但把 -I 的忽略正则传给 study 与各输入游标。
+pub fn study_all_inputs_with_patterns(
+    sources: Vec<InputSource>,
+    options: &StudyOptions,
+    ignore: &[regex::bytes::Regex],
+) -> StudiedInputs {
     let names = nick_names(sources.len());
     let mut items = vec![Item::sentinel()];
     let mut inputs = Vec::with_capacity(sources.len());
     for (index, source) in sources.into_iter().enumerate() {
         let first_item = items.len();
-        items.extend(study_bytes(&source.data, options));
+        let (file_items, reported) = study_bytes_counted(&source.data, options, ignore);
+        items.extend(file_items);
         let item_limit = items.len();
         items.push(Item::sentinel());
         let mut buffer = InputBuffer::new(source.data, first_item);
         buffer.item_limit = item_limit;
+        buffer.reported_items = reported;
         buffer.file_name = source.file_name;
         buffer.nick_name = names[index].clone();
+        buffer.ignore = ignore.to_vec();
         inputs.push(buffer);
     }
     StudiedInputs { items, inputs }

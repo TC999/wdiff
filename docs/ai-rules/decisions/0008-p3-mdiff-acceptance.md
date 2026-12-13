@@ -34,7 +34,7 @@ P3 的目标是移植 mdiff：读入多个文件、计算词或行的校验和�
 2. 文件末尾无换行：C 越界读取并可能触发 assert；Rust 在行尾停止。
 3. -z/-K：按 ADR-0003 输出固定 ANSI，不查询 termcap；与 C 依赖终端数据库的输出不同。
 4. -0 调试明细未实现：仅按 C 把输出流切到 stderr。
-5. -I/-O 正则未实现：打印 UNIMPLEMENTED 提示；属 P3.4 计划。
+5. -I/-O 正则：P3.4 已实现（-I 行首匹配并跳过；-O 编译校验但不使用）；错误文本采用 regex crate 的格式（ADR-0002 边界）。
 6. -l 与 -G 组合时 C 为每文件启动一次 pr（带 -h 文件名），Rust 只启动一次 pr。
 7. 上游缺陷照搬：long --show-links 映射到短选项 'R'（不生效）、long --word-mode 要求参数。
 8. mdiff 的 i18n：P4 已接入 .ftl，en、zh_CN、fr 均覆盖全部 mdiff 键；io::Error 的 strerror 文本仍为英文。

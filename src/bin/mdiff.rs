@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use wdiff::cli::{ArgKind, LongOption, Parser};
 use wdiff::i18n::{Arg, Catalog};
-use wdiff::mdiff::input::{read_input, study_all_inputs, InputError};
+use wdiff::mdiff::input::{read_input, study_all_inputs_with_patterns, InputError};
 use wdiff::mdiff::output::{
     initialize_strings, relist_annotated_files, relist_merged_lines, relist_merged_words,
     InputEmphasis, ListingAllowed, OutputOptions, OutputState,
@@ -134,6 +134,7 @@ struct Options {
     avoid_wraps: bool,
     paginate: bool,
     tolerance: i32,
+    ignore_patterns: Vec<regex::bytes::Regex>,
 }
 
 impl Options {
@@ -168,6 +169,7 @@ impl Options {
             avoid_wraps: false,
             paginate: false,
             tolerance: 0,
+            ignore_patterns: Vec::new(),
         }
     }
 }
@@ -418,6 +420,17 @@ fn print_version(out: &mut impl Write) -> ! {
     std::process::exit(0);
 }
 
+fn compile_regex(pattern: &str, program: &str, err: &mut impl Write) -> regex::bytes::Regex {
+    match regex::bytes::Regex::new(pattern) {
+        Ok(value) => value,
+        Err(error) => fatal(
+            program,
+            &format!("{} (for regexp \x60{}')", error, pattern),
+            err,
+        ),
+    }
+}
+
 fn unimplemented(catalog: &Catalog, program: &str, option: &str, err: &mut impl Write) {
     let message = catalog.t(
         "mdiff.option-unimplemented",
@@ -503,7 +516,13 @@ fn main() -> ExitCode {
                     b'F' => unimplemented(&catalog, &program, "--show-function-line", &mut err),
                     b'G' => options.relist_files = true,
                     b'H' => unimplemented(&catalog, &program, "--speed-large-files", &mut err),
-                    b'I' => unimplemented(&catalog, &program, "--ignore-matching-lines", &mut err),
+                    b'I' => {
+                        if let Some(arg) = arg_string(&matched) {
+                            options
+                                .ignore_patterns
+                                .push(compile_regex(&arg, &program, &mut err));
+                        }
+                    }
                     b'J' => {
                         if let Some(arg) = arg_string(&matched) {
                             options.minimum_size = atoi(&arg);
@@ -516,7 +535,12 @@ fn main() -> ExitCode {
                     }
                     b'L' => unimplemented(&catalog, &program, "--label", &mut err),
                     b'N' => unimplemented(&catalog, &program, "--new-file", &mut err),
-                    b'O' => unimplemented(&catalog, &program, "--compare-words", &mut err),
+                    b'O' => {
+                        unimplemented(&catalog, &program, "--compare-words", &mut err);
+                        if let Some(arg) = arg_string(&matched) {
+                            let _ = compile_regex(&arg, &program, &mut err);
+                        }
+                    }
                     b'P' => {
                         unimplemented(&catalog, &program, "--unidirectional-new-file", &mut err)
                     }
@@ -692,13 +716,13 @@ fn main() -> ExitCode {
         let _ = writeln!(err, "{}: {}", program, message);
     }
 
-    let studied = study_all_inputs(sources, &study_options);
+    let studied = study_all_inputs_with_patterns(sources, &study_options, &options.ignore_patterns);
     let items = studied.items;
     let mut inputs = studied.inputs;
 
     if options.verbose {
         for input in &inputs {
-            let count = input.item_limit - input.first_item;
+            let count = input.reported_items;
             let message = catalog.tn(
                 "mdiff.stats.reading",
                 "Reading {$file}, {$count} item",
