@@ -1,6 +1,28 @@
 [package]
 name = "wdiff"
-version = "0.1.0"
+version = "1.2.3"
 edition = "2021"
+rust-version = "1.75"
+publish = false
+license = "GPL-3.0-or-later"
+description = "GNU wdiff rewritten in Rust (drop-in behavioural port)"
 
-[dependencies]
+[lib]
+name = "wdiff"
+path = "src/lib/lib.rs"
+
+[[bin]]
+name = "wdiff"
+path = "src/bin/wdiff.rs"
+
+[[bin]]
+name = "mdiff"
+path = "src/bin/mdiff.rs"
+
+[[bin]]
+name = "unify"
+path = "src/bin/unify.rs"
+
+[[bin]]
+name = "wdiff2"
+path = "src/bin/wdiff2.rs"
