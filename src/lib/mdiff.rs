@@ -402,6 +402,62 @@ pub fn prepare_clusters(items: &[Item], minimum_size: i32, tolerance: i32) -> Cl
     result
 }
 
+/// 成员实际覆盖的 item 数（含尾随 DELIMS，不含 WHITE）；对应 real_member_size。
+pub fn real_member_size(items: &[Item], clustering: &Clustering, member_index: usize) -> usize {
+    let member = clustering.members[member_index];
+    let count = clustering.clusters[member.cluster].item_count;
+    let mut item = member.first_item;
+    let mut number = count;
+    while number > 0 {
+        match items[item].ty {
+            ItemType::Normal => {
+                number -= 1;
+                item += 1;
+            }
+            ItemType::Delims | ItemType::White => {
+                item += 1;
+            }
+            ItemType::Sentinel => panic!("sentinel inside cluster member"),
+        }
+    }
+    let mut last_item = item;
+    loop {
+        match items[item].ty {
+            ItemType::Normal | ItemType::Sentinel => {
+                return last_item - member.first_item;
+            }
+            ItemType::Delims => {
+                last_item = item;
+                item += 1;
+            }
+            ItemType::White => {
+                item += 1;
+            }
+        }
+    }
+}
+
+fn compare_member_start(
+    clustering: &Clustering,
+    first: usize,
+    second: usize,
+) -> std::cmp::Ordering {
+    let member1 = clustering.members[first];
+    let member2 = clustering.members[second];
+    member1.first_item.cmp(&member2.first_item).then_with(|| {
+        clustering.clusters[member2.cluster]
+            .item_count
+            .cmp(&clustering.clusters[member1.cluster].item_count)
+    })
+}
+
+/// 成员的间接顺序：按 first_item 升序，同起点时较长的成员优先。
+pub fn prepare_indirects(clustering: &Clustering) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..clustering.members.len()).collect();
+    order.sort_by(|first, second| compare_member_start(clustering, *first, *second));
+    order
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,6 +503,65 @@ mod tests {
                 }
             ]
         );
+    }
+
+    #[test]
+    fn real_member_size_skips_leading_and_counts_trailing_delims() {
+        let items = vec![
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            item(ItemType::White, 0),
+            item(ItemType::Normal, 2),
+            item(ItemType::Delims, 3),
+            item(ItemType::Normal, 4),
+            Item::sentinel(),
+        ];
+        let clustering = Clustering {
+            clusters: vec![Cluster {
+                first_member: 0,
+                item_count: 2,
+            }],
+            members: vec![Member {
+                cluster: 0,
+                first_item: 1,
+            }],
+        };
+        assert_eq!(real_member_size(&items, &clustering, 0), 3);
+    }
+
+    #[test]
+    fn indirects_order_by_start_then_longer_first() {
+        let clustering = Clustering {
+            clusters: vec![
+                Cluster {
+                    first_member: 0,
+                    item_count: 2,
+                },
+                Cluster {
+                    first_member: 1,
+                    item_count: 1,
+                },
+                Cluster {
+                    first_member: 2,
+                    item_count: 3,
+                },
+            ],
+            members: vec![
+                Member {
+                    cluster: 0,
+                    first_item: 5,
+                },
+                Member {
+                    cluster: 1,
+                    first_item: 1,
+                },
+                Member {
+                    cluster: 2,
+                    first_item: 1,
+                },
+            ],
+        };
+        assert_eq!(prepare_indirects(&clustering), vec![2, 1, 0]);
     }
 
     #[test]
