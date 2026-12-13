@@ -210,6 +210,38 @@ pub fn item_distance(items: &[Item], start: usize, finish: usize, maximum: i32) 
     counter
 }
 
+/// 比较两个 item 索引所代表的 checksum run；对应 compare_for_checksum_runs。
+///
+/// 先比较当前 checksum，再沿 FORWARD_ITEM 前进直到出现差异；哨兵排在
+/// 所有校验和之后，并以索引差稳定排序。
+pub fn compare_checksum_runs(items: &[Item], first: usize, second: usize) -> std::cmp::Ordering {
+    let mut index1 = first;
+    let mut index2 = second;
+    loop {
+        if index1 >= items.len() || index2 >= items.len() {
+            break;
+        }
+        let difference = i64::from(items[index1].checksum) - i64::from(items[index2].checksum);
+        if difference != 0 {
+            return difference.cmp(&0);
+        }
+        index1 = forward_item(items, index1);
+        index2 = forward_item(items, index2);
+        let sentinel1 = index1 >= items.len() || items[index1].ty == ItemType::Sentinel;
+        let sentinel2 = index2 >= items.len() || items[index2].ty == ItemType::Sentinel;
+        if sentinel1 {
+            if sentinel2 {
+                return first.cmp(&second);
+            }
+            return std::cmp::Ordering::Greater;
+        }
+        if sentinel2 {
+            return std::cmp::Ordering::Less;
+        }
+    }
+    first.cmp(&second)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,6 +252,36 @@ mod tests {
             value = adjust_checksum(value, *byte);
         }
         value & 0x3fff_ffff
+    }
+
+    #[test]
+    fn checksum_runs_compare_by_checksum_then_sentinels() {
+        let items = vec![
+            Item::sentinel(),
+            item(ItemType::Normal, 5),
+            item(ItemType::Normal, 6),
+            Item::sentinel(),
+            Item::sentinel(),
+            item(ItemType::Normal, 5),
+            item(ItemType::Normal, 6),
+            Item::sentinel(),
+            Item::sentinel(),
+            item(ItemType::Normal, 5),
+            item(ItemType::Normal, 7),
+            Item::sentinel(),
+        ];
+        assert_eq!(
+            compare_checksum_runs(&items, 1, 5),
+            std::cmp::Ordering::Less
+        );
+        assert_eq!(
+            compare_checksum_runs(&items, 1, 9),
+            std::cmp::Ordering::Less
+        );
+        assert_eq!(
+            compare_checksum_runs(&items, 1, 1),
+            std::cmp::Ordering::Equal
+        );
     }
 
     #[test]
