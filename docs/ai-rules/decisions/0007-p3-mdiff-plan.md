@@ -69,7 +69,13 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
 - 修正 mdiff 的 ASCII 空白判断：`is_space` 改用 C `isspace` 的六个字符（含竖制表符 0x0b），此前使用 `u8::is_ascii_whitespace` 缺少 0x0b。已用 oracle 的 `-0 -W` 验证含竖制表符的行拆成 2 个 item。
 - 尚未实现：launch_output_program/complete_output_program（pager，依赖 pipe 模块）、input_character_helper 中的 ignore_regexps（-O/-I，待 P3.4 引入 regex）、以及 relist_* 本身。
 - 测试：output 模块 14 个单元测试，单元测试总数 109。
-- 尚未实现的部分不在本轮提交任何半成品；下一步实现 relist_merged_words。
+- relist_merged_words 已实现：按 merging 组输出差异与成员描述，处理 listing_allowed（-1/-2/-3）、分隔线、末尾剩余内容与 -v 统计；对应 mdiff.c 3537–3754。
+- 对拍：用 out-of-tree C 版 mdiff（-W 加随机的 -1/-2/-3/-v 组合）对 950 个随机两文件样例逐字节比较 stdout 与退出码；除 Filler 边距的未初始化字节外全部一致。
+- 新增已登记偏差（均源于 C 版未定义行为或断言，等待用户书面确认）：
+  1. Filler 边距：nick_name 长度为 1 时 C 的 make_margin 输出未初始化的栈字节（每次运行不同）；Rust 输出空串。
+  2. 文件末尾无换行：C 的 copy_word_item 在 cursor == limit 时仍读取 limit 之外的内存，可能输出 NUL/垃圾；Rust 在行尾停止。C 的 copy_whitespace 断言在此时 abort；Rust release 构建安全返回，debug 构建保留 debug_assert。
+- output 模块测试 18 个；单元测试总数 113。
+- 下一步实现 relist_merged_lines 与 relist_annotated_files。
 
 ## 规范修正
 

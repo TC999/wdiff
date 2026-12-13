@@ -13,7 +13,7 @@ use std::io::{self, Write};
 
 use crate::emphasis::{TERM_DELETE_END, TERM_DELETE_START, TERM_INSERT_END, TERM_INSERT_START};
 
-use super::{is_space, real_member_size, Clustering, Item};
+use super::{is_space, real_member_size, Clustering, Item, Merging};
 
 /// 强调状态；对应 C 的 enum emphasis。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -311,6 +311,9 @@ impl<W: Write> OutputState<W> {
                     .extend_from_slice((input.item - input.first_item + 1).to_string().as_bytes());
                 buffer
             }
+            // C 的 Filler 分支把 buffer 的最后一个字节清零后向左填充竖线，
+            // nick_name 长度为 1 时 buffer[0] 未初始化，会输出栈垃圾字节。
+            // 这里输出空串（随后统一追加空格），属于已登记的偏差。
             MarginMode::Filler => vec![b'|'; input.nick_name.len().saturating_sub(1)],
             MarginMode::File => input.nick_name.to_vec(),
         };
@@ -393,6 +396,8 @@ pub struct InputBuffer {
     cursor: Option<usize>,
     pub item: usize,
     pub first_item: usize,
+    pub item_limit: usize,
+    pub file_name: String,
     pub nick_name: Vec<u8>,
     pub emphasis: InputEmphasis,
 }
@@ -406,9 +411,19 @@ impl InputBuffer {
             cursor: None,
             item: first_item,
             first_item,
+            item_limit: first_item,
+            file_name: String::new(),
             nick_name: Vec::new(),
             emphasis: InputEmphasis::default(),
         }
+    }
+
+    /// 回到文件开头；对应 C 的 open_input（memory_copy 路径）。
+    pub fn rewind(&mut self) {
+        self.line_start = 0;
+        self.line_limit = 0;
+        self.cursor = None;
+        self.item = self.first_item;
     }
 
     /// 当前行（含行尾换行）；对应 C 的 input->line 到 input->limit。
@@ -652,6 +667,229 @@ impl InputBuffer {
     }
 }
 
+/// 分隔线；对应 C 的 SEPARATOR_LINE。
+const SEPARATOR_LINE: &[u8] =
+    b"======================================================================";
+
+/// 输出允许标志；对应 C 的 listing_allowed 与 common_listing_allowed。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListingAllowed {
+    pub left: bool,
+    pub right: bool,
+    pub common: bool,
+}
+
+fn write_separator<W: Write>(out: &mut OutputState<W>) -> io::Result<()> {
+    out.out.write_all(b"\n")?;
+    out.out.write_all(SEPARATOR_LINE)?;
+    out.out.write_all(b"\n")
+}
+
+fn write_word_stats(
+    stats: &mut dyn Write,
+    file_name: &str,
+    total: usize,
+    common: usize,
+    isolated: usize,
+    changed: usize,
+    isolated_label: &str,
+) -> io::Result<()> {
+    let plural = if total == 1 { "" } else { "s" };
+    write!(stats, "{}: {} word{}", file_name, total, plural)?;
+    if total > 0 {
+        let percent = |count: usize| format!("{:.0}", (count as f64) * 100.0 / (total as f64));
+        write!(
+            stats,
+            "  {} {}% common  {} {}% {}  {} {}% changed",
+            common,
+            percent(common),
+            isolated,
+            percent(isolated),
+            isolated_label,
+            changed,
+            percent(changed)
+        )?;
+    }
+    stats.write_all(b"\n")
+}
+
+/// 词模式的合并列表；对应 C 的 relist_merged_words。
+///
+/// inputs 必须恰好两个，按命令行顺序对应 left 与 right；调用前须已
+/// 执行 study、聚类与 prepare_mergings，并设置 item_limit。
+/// 返回是否存在差异（对应 C 的 exit_status）。
+#[allow(clippy::too_many_arguments)]
+pub fn relist_merged_words<W: Write>(
+    out: &mut OutputState<W>,
+    stats: &mut dyn Write,
+    items: &[Item],
+    clustering: &Clustering,
+    mergings: &[Merging],
+    inputs: &mut [InputBuffer],
+    allowed: ListingAllowed,
+    verbose: bool,
+) -> io::Result<bool> {
+    assert_eq!(inputs.len(), 2, "word merging for two files only");
+    let last_index = inputs.len() - 1;
+
+    // 回到每个文件的开头。
+    for input in inputs.iter_mut() {
+        input.rewind();
+        input.input_line();
+    }
+
+    let count_total_left = inputs[0].item_limit - inputs[0].first_item;
+    let count_total_right = inputs[1].item_limit - inputs[1].first_item;
+    let count_isolated_left = 0usize;
+    let count_isolated_right = 0usize;
+    let count_changed_left = 0usize;
+    let count_changed_right = 0usize;
+
+    let mut merging_index = 0usize;
+    while merging_index < mergings.len() {
+        let group_start = merging_index;
+        let mut group_end = group_start + 1;
+        while group_end < mergings.len() && !mergings[group_end].group_flag {
+            group_end += 1;
+        }
+
+        // 输出成员之前的差异；交叉成员也作为差异一并输出。
+        for merging in &mergings[group_start..group_end] {
+            let merging = *merging;
+            let index = merging.input_number;
+            let member = clustering.members[merging.member_number];
+            let listing = if index == 0 {
+                allowed.left
+            } else {
+                allowed.right
+            };
+            let input = &mut inputs[index];
+            if listing {
+                if input.item < member.first_item || merging.cross_flag {
+                    if index == 0 {
+                        input.copy_whitespace(out, MarginMode::Empty)?;
+                    } else {
+                        input.skip_whitespace();
+                    }
+
+                    let emphasis = if index == last_index {
+                        Emphasis::Bold
+                    } else {
+                        Emphasis::Underlined
+                    };
+                    out.start_of_emphasis(&input.emphasis, emphasis)?;
+
+                    if input.item < member.first_item {
+                        input.copy_word_item(out)?;
+                        input.copy_until(out, member.first_item, MarginMode::File)?;
+                    }
+                    if merging.cross_flag {
+                        input.copy_member_proper(out, items, clustering, merging.member_number)?;
+                    }
+
+                    out.end_of_emphasis(&input.emphasis)?;
+                }
+            } else {
+                input.skip_until(out, member.first_item)?;
+                if merging.cross_flag {
+                    input.skip_member_proper(out, items, clustering, merging.member_number)?;
+                }
+            }
+        }
+
+        // 用分隔线区分输出。
+        if allowed.common {
+            if !allowed.left && !allowed.right {
+                write_separator(out)?;
+            }
+        } else {
+            write_separator(out)?;
+        }
+
+        // 描述成员，并将其跳过。
+        let mut listed = false;
+        for merging in &mergings[group_start..group_end] {
+            let merging = *merging;
+            if merging.cross_flag {
+                continue;
+            }
+            let input = &mut inputs[merging.input_number];
+            if listed {
+                input.skip_member_proper(out, items, clustering, merging.member_number)?;
+            } else {
+                input.copy_member_proper(out, items, clustering, merging.member_number)?;
+                listed = true;
+            }
+        }
+
+        merging_index = group_end;
+    }
+
+    // 复制剩余的差异，并从左侧复制剩余内容。
+    if !allowed.common && (allowed.left || allowed.right) {
+        write_separator(out)?;
+    }
+    for (index, input) in inputs.iter_mut().enumerate() {
+        let listing = if index == 0 {
+            allowed.left
+        } else {
+            allowed.right
+        };
+        if !listing {
+            continue;
+        }
+        if input.item < input.item_limit {
+            if index == 0 {
+                input.copy_whitespace(out, MarginMode::Empty)?;
+            } else {
+                input.skip_whitespace();
+            }
+
+            let emphasis = if index == last_index {
+                Emphasis::Bold
+            } else {
+                Emphasis::Underlined
+            };
+            out.start_of_emphasis(&input.emphasis, emphasis)?;
+
+            input.copy_word_item(out)?;
+            input.copy_until(out, input.item_limit, MarginMode::File)?;
+
+            out.end_of_emphasis(&input.emphasis)?;
+        }
+        input.copy_whitespace(out, MarginMode::Empty)?;
+    }
+
+    // 输出合并统计。
+    if verbose {
+        let count_common_left = count_total_left - count_isolated_left - count_changed_left;
+        let count_common_right = count_total_right - count_isolated_right - count_changed_right;
+        write_word_stats(
+            stats,
+            &inputs[0].file_name,
+            count_total_left,
+            count_common_left,
+            count_isolated_left,
+            count_changed_left,
+            "deleted",
+        )?;
+        write_word_stats(
+            stats,
+            &inputs[1].file_name,
+            count_total_right,
+            count_common_right,
+            count_isolated_right,
+            count_changed_right,
+            "inserted",
+        )?;
+    }
+
+    Ok(count_isolated_left != 0
+        || count_isolated_right != 0
+        || count_changed_left != 0
+        || count_changed_right != 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -874,5 +1112,148 @@ mod tests {
             .unwrap();
         assert_eq!(state.out, b"| x\n");
         assert_eq!(buffer.item, 2);
+    }
+
+    fn word_inputs(files: &[&[u8]]) -> (Vec<Item>, Vec<InputBuffer>) {
+        let study = crate::mdiff::StudyOptions {
+            word_mode: true,
+            ..crate::mdiff::StudyOptions::default()
+        };
+        let mut items = vec![Item::sentinel()];
+        let mut buffers = Vec::new();
+        for (index, content) in files.iter().enumerate() {
+            let first_item = items.len();
+            items.extend(crate::mdiff::study_bytes(content, &study));
+            let item_limit = items.len();
+            items.push(Item::sentinel());
+            let mut buffer = InputBuffer::new(content.to_vec(), first_item);
+            buffer.item_limit = item_limit;
+            buffer.nick_name = if index == 0 {
+                b"-".to_vec()
+            } else {
+                b"+".to_vec()
+            };
+            buffer.file_name = format!("file{}.txt", index);
+            buffers.push(buffer);
+        }
+        (items, buffers)
+    }
+
+    fn run_word_listing(
+        files: &[&[u8]],
+        allowed: ListingAllowed,
+        verbose: bool,
+    ) -> (Vec<u8>, Vec<u8>) {
+        let (items, mut buffers) = word_inputs(files);
+        let ranges: Vec<crate::mdiff::InputRange> = buffers
+            .iter()
+            .map(|buffer| crate::mdiff::InputRange {
+                first_item: buffer.first_item,
+                item_limit: buffer.item_limit,
+            })
+            .collect();
+        let clustering = crate::mdiff::prepare_clusters(&items, 1, 0);
+        let indirect = crate::mdiff::prepare_indirects(&clustering);
+        let mergings = crate::mdiff::prepare_mergings(&items, &clustering, &indirect, &ranges);
+
+        let mut emphases = vec![InputEmphasis::default(); buffers.len()];
+        initialize_strings(&mut emphases, false, false);
+        for (buffer, emphasis) in buffers.iter_mut().zip(emphases) {
+            buffer.emphasis = emphasis;
+        }
+
+        let mut state = OutputState::new(
+            Vec::new(),
+            OutputOptions {
+                word_mode: true,
+                ..options()
+            },
+        );
+        let mut stats = Vec::new();
+        let differs = relist_merged_words(
+            &mut state,
+            &mut stats,
+            &items,
+            &clustering,
+            &mergings.mergings,
+            &mut buffers,
+            allowed,
+            verbose,
+        )
+        .unwrap();
+        assert!(!differs);
+        (state.out, stats)
+    }
+
+    fn allowed() -> ListingAllowed {
+        ListingAllowed {
+            left: true,
+            right: true,
+            common: true,
+        }
+    }
+
+    #[test]
+    fn relist_words_matches_oracle_default() {
+        // oracle: mdiff -W hello-world.txt hello-there.txt
+        //   hello [-world-]
+        //   {+there+}
+        let (out, stats) =
+            run_word_listing(&[b"hello world\n", b"hello there\n"], allowed(), false);
+        assert_eq!(out, b"hello [-world-]\n{+there+}\n");
+        assert!(stats.is_empty());
+    }
+
+    #[test]
+    fn relist_words_honours_listing_switches() {
+        let files: &[&[u8]] = &[b"hello world\n", b"hello there\n"];
+        let (out, _) = run_word_listing(
+            files,
+            ListingAllowed {
+                left: false,
+                ..allowed()
+            },
+            false,
+        );
+        assert_eq!(out, b"hello{+there+}\n");
+
+        let (out, _) = run_word_listing(
+            files,
+            ListingAllowed {
+                right: false,
+                ..allowed()
+            },
+            false,
+        );
+        assert_eq!(out, b"hello [-world-]\n");
+    }
+
+    #[test]
+    fn relist_words_inserts_separators_when_common_is_inhibited() {
+        let (out, _) = run_word_listing(
+            &[b"hello world\n", b"hello there\n"],
+            ListingAllowed {
+                common: false,
+                ..allowed()
+            },
+            false,
+        );
+        let separator = "=".repeat(70);
+        let expected = format!(
+            "\n{}\nhello\n{}\n [-world-]\n{{+there+}}\n",
+            separator, separator
+        );
+        assert_eq!(out, expected.as_bytes());
+    }
+
+    #[test]
+    fn relist_words_reports_verbose_statistics() {
+        let (out, stats) = run_word_listing(&[b"hello world\n", b"hello there\n"], allowed(), true);
+        assert_eq!(out, b"hello [-world-]\n{+there+}\n");
+        assert_eq!(
+            stats,
+            b"file0.txt: 2 words  2 100% common  0 0% deleted  0 0% changed\n\
+file1.txt: 2 words  2 100% common  0 0% inserted  0 0% changed\n"
+        );
     }
 }
