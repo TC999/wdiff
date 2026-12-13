@@ -17,7 +17,7 @@ P4 要求 locales 分发、安装路径、手册与打包验证，验收判据�
 3. **编译期 LOCALEDIR**：构建时环境变量 `WDIFF_LOCALEDIR` 经 `option_env!` 固化，不引入 build.rs。
 4. **查找顺序**沿用 03 §3.3：运行时 `WDIFF_LOCALEDIR` > 可执行文件旁 `locale/` > 编译期 `LOCALEDIR` > 英文常量。
 5. **测试**：`tests/install.rs` 覆盖安装布局、`DESTDIR` 与运行时覆盖；编译期路径以独立 `CARGO_TARGET_DIR` 手工验证（步骤见下）。
-6. 手册页与 tar/deb 打包不在本 ADR，留待 P4 后续。
+6. 手册页与 tar 打包见 ADR-0010。
 
 ## 备选方案
 
@@ -30,4 +30,4 @@ P4 要求 locales 分发、安装路径、手册与打包验证，验收判据�
   - 运行时覆盖：`WDIFF_LOCALEDIR=<prefix>/share/locale LANGUAGE=zh_CN mdiff --help` 输出中文；
   - 编译期路径：`CARGO_TARGET_DIR=<tmp> WDIFF_LOCALEDIR=<tmp>/usr/share/locale cargo build --release --bin mdiff`，安装后不带环境变量运行，中文帮助正常；`LC_ALL=C` 时回退英文。
 - `fr` 的 mdiff 键已从 upstream `po/fr.po` 提取（usage 与错误）并补充统计翻译；`tests/mdiff_locales.rs` 覆盖中文、法文与英文回退。
-- 下一步：手册页（man）、打包（tar 归档）与安装后 smoke 测试。
+- 下一步：man 页面与发行归档见 ADR-0010。

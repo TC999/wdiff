@@ -55,6 +55,10 @@ mod unix_tests {
                 .join("wdiff.ftl");
             assert!(path.is_file(), "missing {}", path.display());
         }
+        for page in ["wdiff.1", "wdiff2.1", "unify.1", "mdiff.1"] {
+            let path = prefix.join("share").join("man").join("man1").join(page);
+            assert!(path.is_file(), "missing {}", path.display());
+        }
 
         let output = Command::new(prefix.join("bin").join("mdiff"))
             .arg("--help")

@@ -21,13 +21,14 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BIN_SOURCE="$ROOT/target/$PROFILE"
 BIN_TARGET="$DESTDIR$PREFIX/bin"
 LOCALE_TARGET="$DESTDIR$PREFIX/share/locale"
+MAN_TARGET="$DESTDIR$PREFIX/share/man/man1"
 
 if [ ! -d "$BIN_SOURCE" ]; then
     echo "install.sh: build first: cargo build --$PROFILE" >&2
     exit 1
 fi
 
-mkdir -p "$BIN_TARGET" "$LOCALE_TARGET"
+mkdir -p "$BIN_TARGET" "$LOCALE_TARGET" "$MAN_TARGET"
 
 for program in wdiff wdiff2 unify mdiff; do
     install -m 755 "$BIN_SOURCE/$program" "$BIN_TARGET/$program"
@@ -37,4 +38,8 @@ for directory in "$ROOT"/locales/*/; do
     language=$(basename -- "$directory")
     mkdir -p "$LOCALE_TARGET/$language"
     install -m 644 "$directory/wdiff.ftl" "$LOCALE_TARGET/$language/wdiff.ftl"
+done
+
+for page in "$ROOT"/man/*.1; do
+    install -m 644 "$page" "$MAN_TARGET/"
 done

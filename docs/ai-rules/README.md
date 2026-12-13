@@ -25,6 +25,7 @@
 | [0007](decisions/0007-p3-mdiff-plan.md) | P3 mdiff 实施计划 | Accepted |
 | [0008](decisions/0008-p3-mdiff-acceptance.md) | P3 mdiff 移植验收 | Accepted |
 | [0009](decisions/0009-p4-distribution.md) | P4 分发与安装布局 | Accepted |
+| [0010](decisions/0010-p4-manual-and-packaging.md) | P4 手册与打包 | Accepted |
 
 ## 术语
 
