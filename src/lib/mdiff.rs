@@ -148,6 +148,68 @@ fn line_checksum(line: &[u8], options: &StudyOptions) -> (u32, bool, bool) {
     (checksum, has_alnums, has_delims)
 }
 
+/// 前移一个 item，并跳过连续的 WHITE；对应 C 的 FORWARD_ITEM。
+fn forward_item(items: &[Item], mut index: usize) -> usize {
+    index += 1;
+    while index < items.len() && items[index].ty == ItemType::White {
+        index += 1;
+    }
+    index
+}
+
+/// 从两个起点出发，统计相同的 NORMAL item 数；对应 C 的 identical_size。
+///
+/// 允许 tolerance 个不匹配（但只有已匹配过至少一个 NORMAL 后才容忍）。
+pub fn identical_size(items: &[Item], index1: usize, index2: usize, tolerance: i32) -> i32 {
+    let mut index1 = index1;
+    let mut index2 = index2;
+    let mut normal_count = 0;
+    let mut mismatch_count = 0;
+    loop {
+        if index1 >= items.len() || index2 >= items.len() {
+            break;
+        }
+        let item1 = items[index1];
+        let item2 = items[index2];
+        if item1.checksum == item2.checksum {
+            if item1.ty == ItemType::Normal {
+                normal_count += 1;
+            }
+        } else if normal_count > 0 && mismatch_count < tolerance {
+            if item1.ty == ItemType::Normal && item2.ty == ItemType::Normal {
+                normal_count += 1;
+            }
+            mismatch_count += 1;
+        } else {
+            break;
+        }
+        index1 = forward_item(items, index1);
+        index2 = forward_item(items, index2);
+        if index1 >= items.len()
+            || index2 >= items.len()
+            || items[index1].ty == ItemType::Sentinel
+            || items[index2].ty == ItemType::Sentinel
+        {
+            break;
+        }
+    }
+    normal_count
+}
+
+/// 统计 [start, finish) 内的 NORMAL item 数；达到 maximum 时返回 -1。
+pub fn item_distance(items: &[Item], start: usize, finish: usize, maximum: i32) -> i32 {
+    let mut counter = 0;
+    for item in items.iter().take(finish.min(items.len())).skip(start) {
+        if item.ty == ItemType::Normal {
+            counter += 1;
+            if counter == maximum {
+                return -1;
+            }
+        }
+    }
+    counter
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,5 +304,56 @@ mod tests {
     fn checksum_is_truncated_to_30_bits() {
         let item = Item::new(ItemType::Normal, 0xffff_ffff);
         assert_eq!(item.checksum, 0x3fff_ffff);
+    }
+    fn item(ty: ItemType, checksum: u32) -> Item {
+        Item::new(ty, checksum)
+    }
+
+    #[test]
+    fn identical_size_counts_normal_items_and_skips_white() {
+        let items = vec![
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            item(ItemType::White, 9),
+            item(ItemType::Normal, 2),
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            item(ItemType::White, 8),
+            item(ItemType::Normal, 2),
+            Item::sentinel(),
+        ];
+        assert_eq!(identical_size(&items, 1, 5, 0), 2);
+        assert_eq!(identical_size(&items, 1, 1, 0), 2);
+    }
+
+    #[test]
+    fn identical_size_respects_tolerance() {
+        let items = vec![
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            item(ItemType::Normal, 2),
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            item(ItemType::Normal, 3),
+            Item::sentinel(),
+        ];
+        assert_eq!(identical_size(&items, 1, 4, 0), 1);
+        assert_eq!(identical_size(&items, 1, 4, 1), 2);
+        assert_eq!(identical_size(&items, 1, 4, 2), 2);
+    }
+
+    #[test]
+    fn item_distance_counts_and_limits() {
+        let items = vec![
+            Item::sentinel(),
+            item(ItemType::Normal, 1),
+            item(ItemType::White, 0),
+            item(ItemType::Normal, 2),
+            item(ItemType::Delims, 3),
+            Item::sentinel(),
+        ];
+        assert_eq!(item_distance(&items, 0, 6, 10), 2);
+        assert_eq!(item_distance(&items, 0, 6, 2), -1);
+        assert_eq!(item_distance(&items, 1, 5, 10), 2);
     }
 }
