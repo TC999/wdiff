@@ -80,3 +80,33 @@ fn french_statistics_are_loaded() {
     assert!(stderr.contains("Lecture de"));
     assert!(stderr.contains("Résumé du travail"));
 }
+
+#[test]
+fn german_help_is_loaded() {
+    let output = run_with_locale(&["--help"], Some("de"));
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("Untersucht mehrere Dateien"));
+    assert!(stdout.contains("mdiff"));
+}
+
+#[test]
+fn every_catalog_has_mdiff_keys() {
+    let locales = root().join("locales");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&locales).expect("read locales") {
+        let entry = entry.expect("dir entry");
+        let path = entry.path().join("wdiff.ftl");
+        assert!(path.is_file(), "missing {}", path.display());
+        let content = std::fs::read_to_string(&path).expect("read catalog");
+        assert!(
+            content.contains("mdiff.usage.title1"),
+            "{} lacks mdiff keys",
+            path.display()
+        );
+        assert!(content.contains("mdiff.error.try-help"));
+        assert!(content.contains("mdiff.option-unimplemented"));
+        checked += 1;
+    }
+    assert!(checked >= 30, "only {checked} catalogs checked");
+}
