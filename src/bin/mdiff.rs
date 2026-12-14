@@ -855,7 +855,11 @@ fn main() -> ExitCode {
         input.emphasis = emphasis;
     }
 
-    let output = launch_output_program(&options, &program, &mut err);
+    let output = if options.relist_files && options.paginate {
+        Output::Stdout(io::stdout())
+    } else {
+        launch_output_program(&options, &program, &mut err)
+    };
     let mut state = OutputState::new(
         output,
         OutputOptions {
@@ -871,14 +875,43 @@ fn main() -> ExitCode {
 
     let mut difference = false;
     if options.relist_files {
-        let _ = relist_annotated_files(
+        let mut start_page = |channel: &mut Output, title: &str| -> io::Result<()> {
+            if let Output::Pager(pipe) = channel {
+                let _ = pipe.wait();
+            }
+            let args = [
+                OsString::from("-f"),
+                OsString::from("-h"),
+                OsString::from(title),
+            ];
+            match wdiff::pipe::spawn_writer(OsStr::new("pr"), &args) {
+                Ok(pipe) => {
+                    *channel = Output::Pager(pipe);
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
+        };
+        let mut finish_page = |channel: &mut Output| -> io::Result<()> {
+            if let Output::Pager(pipe) = channel {
+                let _ = pipe.wait();
+            }
+            *channel = Output::Stdout(io::stdout());
+            Ok(())
+        };
+        if let Err(error) = relist_annotated_files(
             &mut state,
             &items,
             &clustering,
             &indirect,
             &mut inputs,
             options.show_links,
-        );
+            options.paginate,
+            &mut start_page,
+            &mut finish_page,
+        ) {
+            fatal(&program, &io_error_text(&error), &mut err);
+        }
     } else if options.context || options.unified {
         let mergings = mergings.as_ref().expect("mergings");
         let _ = relist_merged_lines(

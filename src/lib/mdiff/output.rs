@@ -780,8 +780,10 @@ struct Active {
 
 /// 逐文件标注输出（-G）；对应 C 的 relist_annotated_files。
 ///
-/// 不使用分页器（C 的 paginate 分支留给 pager 支持）；show_links 对应 -V。
-/// indirect 为 prepare_indirects 的完整结果（-G 不执行 prepare_mergings）。
+/// show_links 对应 -V；indirect 为 prepare_indirects 的完整结果（-G 不执行
+/// prepare_mergings）。paginate 为真时每个文件调用一次 start_page（-l 的
+/// pr -h 文件名），文件结束时调用 finish_page，且不输出 @@@ 头与换页符。
+#[allow(clippy::too_many_arguments)]
 pub fn relist_annotated_files<W: Write>(
     out: &mut OutputState<W>,
     items: &[Item],
@@ -789,6 +791,9 @@ pub fn relist_annotated_files<W: Write>(
     indirect: &[usize],
     inputs: &mut [InputBuffer],
     show_links: bool,
+    paginate: bool,
+    start_page: &mut dyn FnMut(&mut W, &str) -> io::Result<()>,
+    finish_page: &mut dyn FnMut(&mut W) -> io::Result<()>,
 ) -> io::Result<()> {
     let margin_mode = if show_links {
         MarginMode::Location
@@ -800,13 +805,17 @@ pub fn relist_annotated_files<W: Write>(
     let mut other_count = 0usize;
 
     for input_index in 0..inputs.len() {
-        if input_index > 0 {
-            out.out.write_all(b"\x0c\n")?;
+        if paginate {
+            start_page(&mut out.out, &inputs[input_index].file_name)?;
+        } else {
+            if input_index > 0 {
+                out.out.write_all(b"\x0c\n")?;
+            }
+            out.out.write_all(b"@@@ ")?;
+            out.out
+                .write_all(inputs[input_index].file_name.as_bytes())?;
+            out.out.write_all(b"\n")?;
         }
-        out.out.write_all(b"@@@ ")?;
-        out.out
-            .write_all(inputs[input_index].file_name.as_bytes())?;
-        out.out.write_all(b"\n")?;
 
         inputs[input_index].rewind();
         if out.word_mode && inputs[input_index].item < inputs[input_index].item_limit {
@@ -1074,6 +1083,10 @@ pub fn relist_annotated_files<W: Write>(
 
         debug_assert!(actives.is_empty());
         debug_assert_eq!(other_count, 0);
+
+        if paginate {
+            finish_page(&mut out.out)?;
+        }
     }
 
     Ok(())
@@ -1860,6 +1873,9 @@ file1.txt: 2 words  2 100% common  0 0% inserted  0 0% changed\n"
             &indirect,
             &mut buffers,
             show_links,
+            false,
+            &mut |_, _| Ok(()),
+            &mut |_| Ok(()),
         )
         .unwrap();
         state.out

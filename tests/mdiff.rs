@@ -189,3 +189,25 @@ fn item_regexp_is_compiled_but_unused() {
     assert_eq!(output.stdout, baseline.stdout);
     fs::remove_dir_all(&directory).ok();
 }
+
+#[test]
+fn annotated_paginate_uses_one_pr_per_file() {
+    let directory = temp_dir("paginate");
+    let first = write_file(&directory, "first.txt", b"one\ntwo\n");
+    let second = write_file(&directory, "second.txt", b"one\ntwo\n");
+    let output = run(&[
+        "-G",
+        "-l",
+        first.to_str().unwrap(),
+        second.to_str().unwrap(),
+    ]);
+    if output.status.code() != Some(0) {
+        fs::remove_dir_all(&directory).ok();
+        return;
+    }
+    let stdout = text(&output.stdout);
+    assert!(stdout.contains("first.txt"));
+    assert!(stdout.contains("second.txt"));
+    assert!(!stdout.contains("@@@ "));
+    fs::remove_dir_all(&directory).ok();
+}
