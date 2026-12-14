@@ -130,6 +130,19 @@ pub fn study_all_inputs_with_patterns(
         buffer.ignore = ignore.to_vec();
         inputs.push(buffer);
     }
+    if super::debugging() {
+        let snapshot: Vec<super::DebugInput> = inputs
+            .iter()
+            .map(|input| super::DebugInput {
+                file_name: input.file_name.clone(),
+                first_item: input.first_item,
+                item_limit: input.item_limit,
+                nick_name: input.nick_name.clone(),
+            })
+            .collect();
+        *super::DEBUG_INPUTS.lock().expect("debug inputs") = snapshot;
+    }
+
     StudiedInputs { items, inputs }
 }
 

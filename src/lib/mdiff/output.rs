@@ -795,6 +795,9 @@ pub fn relist_annotated_files<W: Write>(
     start_page: &mut dyn FnMut(&mut W, &str) -> io::Result<()>,
     finish_page: &mut dyn FnMut(&mut W) -> io::Result<()>,
 ) -> io::Result<()> {
+    if super::debugging() {
+        super::debug_write("\x0c\n");
+    }
     let margin_mode = if show_links {
         MarginMode::Location
     } else {
@@ -1103,6 +1106,9 @@ pub fn relist_merged_lines<W: Write>(
     mergings: &[Merging],
     inputs: &mut [InputBuffer],
 ) -> io::Result<()> {
+    if super::debugging() {
+        super::debug_write("\x0c\n");
+    }
     for input in inputs.iter_mut() {
         input.rewind();
     }
@@ -1641,7 +1647,7 @@ mod tests {
             })
             .collect();
         let clustering = crate::mdiff::prepare_clusters(&items, 1, 0);
-        let indirect = crate::mdiff::prepare_indirects(&clustering);
+        let indirect = crate::mdiff::prepare_indirects(&items, &clustering);
         let mergings = crate::mdiff::prepare_mergings(&items, &clustering, &indirect, &ranges);
 
         let mut emphases = vec![InputEmphasis::default(); buffers.len()];
@@ -1775,7 +1781,7 @@ file1.txt: 2 words  2 100% common  0 0% inserted  0 0% changed\n"
             })
             .collect();
         let clustering = crate::mdiff::prepare_clusters(&items, 1, 0);
-        let indirect = crate::mdiff::prepare_indirects(&clustering);
+        let indirect = crate::mdiff::prepare_indirects(&items, &clustering);
         let mergings = crate::mdiff::prepare_mergings(&items, &clustering, &indirect, &ranges);
 
         let mut emphases = vec![InputEmphasis::default(); buffers.len()];
@@ -1851,7 +1857,7 @@ file1.txt: 2 words  2 100% common  0 0% inserted  0 0% changed\n"
         }
         let minimum_size = if word_mode { 10 } else { 5 };
         let clustering = crate::mdiff::prepare_clusters(&items, minimum_size, 0);
-        let indirect = crate::mdiff::prepare_indirects(&clustering);
+        let indirect = crate::mdiff::prepare_indirects(&items, &clustering);
 
         let mut emphases = vec![InputEmphasis::default(); buffers.len()];
         initialize_strings(&mut emphases, false, false);

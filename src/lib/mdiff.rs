@@ -12,6 +12,32 @@
 pub mod input;
 pub mod output;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+/// -0 调试输出开关；由 CLI 设置，库测试默认关闭。
+static DEBUGGING: AtomicBool = AtomicBool::new(false);
+
+/// 打开或关闭 -0 调试输出（写 stderr）。
+pub fn set_debugging(enabled: bool) {
+    DEBUGGING.store(enabled, Ordering::Relaxed);
+}
+
+pub(crate) fn debugging() -> bool {
+    DEBUGGING.load(Ordering::Relaxed)
+}
+
+/// 调试用的输入快照（nick_name 与区间），供 reference_string 使用。
+#[derive(Clone)]
+pub(crate) struct DebugInput {
+    pub file_name: String,
+    pub first_item: usize,
+    pub item_limit: usize,
+    pub nick_name: Vec<u8>,
+}
+
+pub(crate) static DEBUG_INPUTS: Mutex<Vec<DebugInput>> = Mutex::new(Vec::new());
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemType {
     /// 有意义的可计数项。
@@ -322,6 +348,9 @@ fn backward_item(items: &[Item], mut index: usize) -> usize {
 ///
 /// minimum_size 为 -J 的值；tolerance 为 --tolerance。
 pub fn prepare_clusters(items: &[Item], minimum_size: i32, tolerance: i32) -> Clustering {
+    if debugging() {
+        debug_write("Sorting");
+    }
     let mut indirect: Vec<usize> = items
         .iter()
         .enumerate()
@@ -329,6 +358,10 @@ pub fn prepare_clusters(items: &[Item], minimum_size: i32, tolerance: i32) -> Cl
         .map(|(index, _)| index)
         .collect();
     indirect.sort_by(|first, second| compare_checksum_runs(items, *first, *second));
+
+    if debugging() {
+        debug_write(", clustering");
+    }
 
     let mut result = Clustering::default();
     let mut at = 0usize;
@@ -444,6 +477,10 @@ pub fn prepare_clusters(items: &[Item], minimum_size: i32, tolerance: i32) -> Cl
         }
         at += sizes.len() + 1;
     }
+    if debugging() {
+        debug_write(", done\n");
+        dump_all_clusters(items, &result);
+    }
     result
 }
 
@@ -497,9 +534,31 @@ fn compare_member_start(
 }
 
 /// 成员的间接顺序：按 first_item 升序，同起点时较长的成员优先。
-pub fn prepare_indirects(clustering: &Clustering) -> Vec<usize> {
+pub fn prepare_indirects(items: &[Item], clustering: &Clustering) -> Vec<usize> {
+    if debugging() {
+        debug_write("Sorting members");
+    }
     let mut order: Vec<usize> = (0..clustering.members.len()).collect();
     order.sort_by(|first, second| compare_member_start(clustering, *first, *second));
+    if debugging() {
+        debug_write(", done\n");
+        debug_write("\x0c\n");
+        for counter in 0..order.len() {
+            let member_index = order[counter];
+            let member = clustering.members[member_index];
+            dump_reference(member.first_item);
+            dump_member(clustering, member_index);
+            if counter + 1 < order.len() {
+                let next = clustering.members[order[counter + 1]];
+                if next.first_item
+                    < member.first_item + real_member_size(items, clustering, member_index)
+                {
+                    dump_reference(member.first_item);
+                    debug_write("Overlapping with next member\n");
+                }
+            }
+        }
+    }
     order
 }
 
@@ -615,6 +674,20 @@ pub fn prepare_mergings(
     let mut mergings: Vec<Merging> = Vec::with_capacity(indirects.len());
 
     loop {
+        if debugging() {
+            debug_write("\nCHOOSING NEXT CLUSTER\n");
+            for scan in &scans {
+                let reference = debug_reference_string(scan.item);
+                if scan.cursor < scan.cursor_limit {
+                    debug_write(&format!("{}:\t", reference));
+                    dump_member(clustering, indirects[scan.cursor]);
+                } else {
+                    debug_write(&format!("{}:\tNone\n", reference));
+                }
+            }
+            debug_write("\n");
+        }
+
         // 在所有输入的当前候选簇中选出到达成本最低的一个。
         let mut best_cluster: Option<usize> = None;
         let mut best_cost = 0usize;
@@ -623,6 +696,14 @@ pub fn prepare_mergings(
                 continue;
             }
             let cluster = members[indirects[scans[input0].cursor]].cluster;
+
+            if debugging() {
+                debug_write(&format!(
+                    "{}:\t",
+                    debug_reference_string(scans[input0].item)
+                ));
+                dump_cluster(items, clustering, cluster);
+            }
 
             // 同一簇只评估一次。
             let mut evaluated = false;
@@ -655,7 +736,16 @@ pub fn prepare_mergings(
                     member += 1;
                     continue;
                 }
-                cost += members[member].first_item - scans[input].item;
+                let delta = members[member].first_item - scans[input].item;
+                cost += delta;
+                if debugging() {
+                    debug_write(&format!(
+                        "    Cost += {}  [{}..{})\n",
+                        delta,
+                        debug_reference_string(scans[input].item),
+                        debug_reference_string(members[member].first_item)
+                    ));
+                }
                 member += 1;
                 while member < member_limit && members[member].first_item < scans[input].item_limit
                 {
@@ -663,6 +753,15 @@ pub fn prepare_mergings(
                 }
             }
 
+            if debugging() {
+                match best_cluster {
+                    Some(best) => debug_write(&format!(
+                        "  {{{}}}={} <-> {{{}}}={}\n",
+                        best, best_cost, cluster, cost
+                    )),
+                    None => debug_write(&format!("  {{{}}}={}\n", cluster, cost)),
+                }
+            }
             if best_cluster.is_none() || cost < best_cost {
                 best_cluster = Some(cluster);
                 best_cost = cost;
@@ -673,6 +772,12 @@ pub fn prepare_mergings(
             break;
         };
 
+        if debugging() {
+            debug_write("\nCHOICE\t");
+            dump_cluster(items, clustering, best_cluster);
+            debug_write("\n");
+        }
+
         // 保存选中的 merging，同时把各输入游标推进到簇成员之后。
         let mut input = 0usize;
         let mut group_flag = true;
@@ -682,6 +787,10 @@ pub fn prepare_mergings(
             if invalid[member] {
                 member += 1;
                 continue;
+            }
+            if debugging() {
+                debug_write("v");
+                dump_member(clustering, member);
             }
             while members[member].first_item >= scans[input].item_limit {
                 input += 1;
@@ -724,11 +833,165 @@ pub fn prepare_mergings(
 
     debug_assert_eq!(mergings.len(), indirects.len());
 
+    if debugging() {
+        dump_all_mergings(items, clustering, &mergings);
+    }
+
     Mergings {
         mergings,
         indirects,
         overlaps,
     }
+}
+
+// ---------------- -0 调试输出（对应 C 的 DEBUGGING 分支） ----------------
+
+fn debug_write(text: &str) {
+    use std::io::Write;
+    let _ = std::io::stderr().write_all(text.as_bytes());
+}
+
+static DEBUG_LAST_WIDTH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn dump_reference(number: usize) {
+    let inputs = DEBUG_INPUTS.lock().expect("debug inputs");
+    let mut index = 0usize;
+    while index + 1 < inputs.len() && number > inputs[index].item_limit {
+        index += 1;
+    }
+    if index >= inputs.len() {
+        debug_write(&format!("?{number}: "));
+        return;
+    }
+    let input = &inputs[index];
+    let num = number - input.first_item + 1;
+    let width = input.file_name.len() + num.to_string().len();
+    let last = DEBUG_LAST_WIDTH.load(Ordering::Relaxed);
+    let padding = last.saturating_sub(width);
+    DEBUG_LAST_WIDTH.store(width.max(last), Ordering::Relaxed);
+    debug_write(&format!(
+        "{}:{}: {}",
+        input.file_name,
+        num,
+        " ".repeat(padding)
+    ));
+}
+
+fn debug_reference_string(number: usize) -> String {
+    let inputs = DEBUG_INPUTS.lock().expect("debug inputs");
+    let mut index = 0usize;
+    while index + 1 < inputs.len() && number > inputs[index].item_limit {
+        index += 1;
+    }
+    if index >= inputs.len() {
+        return format!("?{number}");
+    }
+    let input = &inputs[index];
+    let nick = String::from_utf8_lossy(&input.nick_name);
+    if number == input.item_limit {
+        format!("{nick}.EOF")
+    } else {
+        format!("{}{}", nick, number - input.first_item + 1)
+    }
+}
+
+fn item_type_name(item: &Item) -> &'static str {
+    match item.ty {
+        ItemType::Normal => "",
+        ItemType::Delims => "delim",
+        ItemType::White => "white",
+        ItemType::Sentinel => "SENTIN",
+    }
+}
+
+pub(crate) fn dump_all_items(items: &[Item]) {
+    debug_write("\x0c\n");
+    for (index, item) in items.iter().enumerate() {
+        debug_write(&format!(
+            "({})\t{}\t{:08x}\n",
+            index,
+            item_type_name(item),
+            item.checksum
+        ));
+    }
+}
+
+/// study 阶段的调试 dump（items 与 inputs），由 CLI 在 verbose 之后调用。
+pub fn debug_dump_study(items: &[Item], inputs: &[output::InputBuffer]) {
+    dump_all_items(items);
+    dump_all_inputs(inputs);
+}
+
+pub(crate) fn dump_all_inputs(inputs: &[output::InputBuffer]) {
+    debug_write("\x0c\n");
+    for input in inputs {
+        debug_write(&format!(
+            "{}1,{}\t{:7}\t{}\n",
+            String::from_utf8_lossy(&input.nick_name),
+            input.item_limit - input.first_item,
+            input.first_item,
+            input.file_name
+        ));
+    }
+}
+
+fn dump_cluster(items: &[Item], clustering: &Clustering, cluster: usize) {
+    let first = clustering.clusters[cluster].first_member;
+    let limit = cluster_member_limit(clustering, cluster);
+    let count = clustering.clusters[cluster].item_count;
+    let mut text = format!("{{{}}},{}", cluster, count);
+    for counter in first..limit {
+        let member = clustering.members[counter];
+        text.push(if counter == first { '\t' } else { ' ' });
+        text.push_str(&format!(
+            "[{}] {},{}",
+            counter,
+            debug_reference_string(member.first_item),
+            real_member_size(items, clustering, counter)
+        ));
+    }
+    text.push('\n');
+    debug_write(&text);
+}
+
+fn dump_all_clusters(items: &[Item], clustering: &Clustering) {
+    debug_write("\x0c\n");
+    for cluster in 0..clustering.clusters.len() {
+        dump_cluster(items, clustering, cluster);
+    }
+}
+
+fn dump_member(clustering: &Clustering, member: usize) {
+    let entry = clustering.members[member];
+    let cluster = entry.cluster;
+    debug_write(&format!(
+        " [{}]\t{{{}}}\t{},{}+\n",
+        member,
+        cluster,
+        debug_reference_string(entry.first_item),
+        clustering.clusters[cluster].item_count
+    ));
+}
+
+fn dump_all_mergings(items: &[Item], clustering: &Clustering, mergings: &[Merging]) {
+    debug_write("\x0c\n");
+    for (index, merging) in mergings.iter().enumerate() {
+        if merging.group_flag {
+            if index > 0 {
+                debug_write("\n");
+            }
+            debug_write(&format!("<{}>", index));
+        }
+        let member = clustering.members[merging.member_number];
+        debug_write(&format!(
+            "\t[{}]{}{}",
+            merging.member_number,
+            if merging.cross_flag { "X" } else { " " },
+            debug_reference_string(member.first_item)
+        ));
+        let _ = items;
+    }
+    debug_write("\n");
 }
 
 #[cfg(test)]
@@ -834,7 +1097,7 @@ mod tests {
                 },
             ],
         };
-        assert_eq!(prepare_indirects(&clustering), vec![2, 1, 0]);
+        assert_eq!(prepare_indirects(&[], &clustering), vec![2, 1, 0]);
     }
 
     #[test]
@@ -1088,7 +1351,7 @@ mod tests {
     fn mergings_for(files: &[&[u8]], options: &StudyOptions) -> (Clustering, Mergings) {
         let (items, inputs) = study_inputs(files, options);
         let clustering = prepare_clusters(&items, 1, 0);
-        let indirects = prepare_indirects(&clustering);
+        let indirects = prepare_indirects(&items, &clustering);
         let mergings = prepare_mergings(&items, &clustering, &indirects, &inputs);
         (clustering, mergings)
     }

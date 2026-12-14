@@ -88,10 +88,10 @@ P3 分五步实施，每步独立提交、独立验收，不跳步：
 - CLI 已接入（src/bin/mdiff.rs）：完整 OPTION_STRING 与长选项表、usage/--version、UNIMPLEMENTED 提示、-1/-2/-3/-Q/-R/-Y/-Z、-J/-t/--tolerance 数值、-k/-o/-z/-K 终端选项、find_termcap 与 minimum_size 默认、词模式两文件检查、输入读取与错误、study/聚类/合并/输出接线、-v 的 Reading/Read summary/Work summary。
 - 端到端对拍：420 个随机命令行样例（随机模式与选项组合、两/三文件、-v/-T/-V/-J/-i/-w/-b/-j）与 oracle 比较 stdout/stderr/退出码，除 Filler 未初始化字节外一致；错误路径（缺失文件、目录、重复 stdin、-W 单文件、无效选项、缺参数）一致。
 - 照搬的上游缺陷：long --show-links 映射到短选项 'R'（实际设置 insert_stop，不启用链接）；long --word-mode 要求参数。
-- 尚未实现：-0 的调试明细（仅按 C 选择输出流）、-l/-A 的 pager、-I/-O 的正则、-S 等 UNIMPLEMENTED 选项的完整语义。
+- 后续轮次已补齐：-0 调试明细（items/inputs/clusters/members/mergings 与 CHOOSING/Cost/CHOICE）、-l/-A 的 pager（含 -G 每文件 pr -h）、-I/-O 正则；-S 等 UNIMPLEMENTED 选项按 C 保留提示。
 - 集成测试 tests/mdiff.rs 9 个。
 - pager 已实现：Output 枚举（stdout/stderr/WriterPipe），-l 通过 pr -f 分页，-A 在 stdout 为终端时启动 WDIFF_PAGER/PAGER 并按 C 设置 LESS，结束时关闭管道并 wait。对应 mdiff.c 的 launch_output_program/complete_output_program（2718–2810）。
-- 与 C 的差异：-l 与 -G 组合时 C 为每个文件启动一次 pr（带 -h 文件名），Rust 暂时对所有模式只启动一次 pr；-0 的调试明细仍未实现（仅按 C 把输出流切到 stderr）。
+- pager 与 -G 组合已按 C 为每个文件启动 pr（带 -h 文件名）；-0 的调试明细已实现并通过 oracle 对拍。
 - -l 输出与 oracle 逐字节一致（pr 页头含同一时间戳）。
 - CLI 随机对拍累计 570 轮通过。
 - 下一步：实现 -0 调试输出，或进入 P3.5（wdiff2 切换真实 mdiff、mdiff golden 与验收 ADR）。

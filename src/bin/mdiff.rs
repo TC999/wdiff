@@ -506,6 +506,7 @@ fn main() -> ExitCode {
                     b'0' => {
                         options.debugging = true;
                         options.verbose = true;
+                        wdiff::mdiff::set_debugging(true);
                     }
                     b'1' => options.inhibit_left = true,
                     b'2' => options.inhibit_right = true,
@@ -758,6 +759,10 @@ fn main() -> ExitCode {
         let _ = writeln!(err, "{}", message);
     }
 
+    if options.debugging {
+        wdiff::mdiff::debug_dump_study(&items, &inputs);
+    }
+
     let ranges: Vec<InputRange> = inputs
         .iter()
         .map(|input| InputRange {
@@ -767,7 +772,7 @@ fn main() -> ExitCode {
         .collect();
 
     let clustering = prepare_clusters(&items, options.minimum_size, options.tolerance);
-    let indirect = prepare_indirects(&clustering);
+    let indirect = prepare_indirects(&items, &clustering);
     if options.verbose {
         let clusters = catalog.tn(
             "mdiff.stats.cluster-count",

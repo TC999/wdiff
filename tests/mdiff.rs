@@ -211,3 +211,21 @@ fn annotated_paginate_uses_one_pr_per_file() {
     assert!(!stdout.contains("@@@ "));
     fs::remove_dir_all(&directory).ok();
 }
+
+#[test]
+fn debugging_output_reports_internal_state() {
+    let directory = temp_dir("debug");
+    let left = write_file(&directory, "left.txt", b"hello world\nsecond line\n");
+    let right = write_file(&directory, "right.txt", b"hello there\nsecond line\n");
+    let output = run(&["-0", "-W", left.to_str().unwrap(), right.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(0));
+    let stderr = text(&output.stderr);
+    assert!(stderr.contains("(0)\tSENTIN\t"));
+    assert!(stderr.contains("Sorting, clustering, done"));
+    assert!(stderr.contains("Sorting members, done"));
+    assert!(stderr.contains("CHOOSING NEXT CLUSTER"));
+    assert!(stderr.contains("CHOICE\t{"));
+    assert!(stderr.contains("<0>"));
+    assert!(stderr.contains("[-world-]"));
+    fs::remove_dir_all(&directory).ok();
+}
